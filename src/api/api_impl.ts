@@ -17,18 +17,76 @@
 
 import * as vscode from 'vscode';
 import {Client} from '../client/client';
-import {Api, CommitId, FileId, OperationId, RepoState} from './api';
+import {JjError} from '../error/error';
+import {FileSystemWatcher} from '../file_system_watcher/file_system_watcher';
+import {logAndShowInternalError} from '../logging/logging';
+import {ApiStateManager} from '../state/api_state_manager';
+import {
+  Api,
+  CommitId,
+  FileId,
+  OperationId,
+  RepoAndWorkingCopyState,
+  RepoState,
+} from './api';
 
-export class ApiImpl implements Api {
-  // TODO: These two variables are not yet used. In future PRs we should make
-  // ApiImpl publish onStateChanged event when there are state changes.
+export class ApiImpl implements Api, vscode.Disposable {
   private readonly onStateChangedEmitter = new vscode.EventEmitter<void>();
   readonly onStateChanged = this.onStateChangedEmitter.event;
 
-  constructor(private readonly client: Client) {}
+  private readonly apiStateManager: ApiStateManager;
+  private isDisposed = false;
 
-  getRepoState(): Promise<RepoState> {
-    return this.client.getWorkspaceState();
+  /**
+   * Resolves to `true` if the initial startup state load succeeds prior to
+   * `dispose()`, or `false` if startup fails or `dispose()` runs first.
+   */
+  readonly initialStateLoaded: Promise<boolean>;
+
+  constructor(
+    private readonly client: Client,
+    fileSystemWatcher: FileSystemWatcher,
+  ) {
+    this.apiStateManager = new ApiStateManager({
+      client,
+      onDidChangeEmitter: this.onStateChangedEmitter,
+      fileSystemWatcher,
+    });
+
+    this.initialStateLoaded = this.apiStateManager.init().then(
+      () => !this.isDisposed && this.isInitialized(),
+      () => false,
+    );
+  }
+
+  getRepoAndWorkingCopyState(): RepoAndWorkingCopyState | undefined {
+    return this.apiStateManager.getRepoAndWorkingCopyState();
+  }
+
+  async getRepoState(): Promise<RepoState> {
+    await this.waitUntilInitialized();
+    const state = this.apiStateManager.getRepoAndWorkingCopyState();
+    if (state === undefined) {
+      throw logAndShowInternalError('Repo state is not initialized yet.');
+    }
+    return state.repoState;
+  }
+
+  async waitUntilInitialized(): Promise<void> {
+    if (this.isDisposed) {
+      throw new JjError('ApiImpl has been disposed');
+    }
+    const initialized = await this.apiStateManager.waitUntilInitialized();
+    if (!initialized || this.isDisposed) {
+      throw new JjError('ApiImpl has been disposed');
+    }
+  }
+
+  async refresh(): Promise<void> {
+    if (this.isDisposed) {
+      return;
+    }
+    await this.apiStateManager.refresh();
   }
 
   readFileAtCommit(
@@ -42,5 +100,20 @@ export class ApiImpl implements Api {
 
   readFileById(fileId: FileId, workspacePath: string): Promise<Uint8Array> {
     return this.client.readFileById(fileId, workspacePath);
+  }
+
+  async dispose(): Promise<void> {
+    if (this.isDisposed) {
+      return;
+    }
+    this.isDisposed = true;
+
+    this.apiStateManager.dispose();
+    this.onStateChangedEmitter.dispose();
+    await this.apiStateManager.waitForIdle();
+  }
+
+  private isInitialized(): boolean {
+    return this.apiStateManager.getRepoAndWorkingCopyState() !== undefined;
   }
 }
