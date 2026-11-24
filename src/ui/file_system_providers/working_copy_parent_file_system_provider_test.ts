@@ -17,7 +17,14 @@
 
 import 'jasmine';
 import * as vscode from 'vscode';
-import {Api, CommitId, FileId, OperationId, RepoState} from '../../api/api';
+import {
+  Api,
+  CommitId,
+  FileId,
+  OperationId,
+  RepoAndWorkingCopyState,
+  RepoState,
+} from '../../api/api';
 import {SubprocessClient} from '../../client/subprocess_client';
 import {fakeCommit} from '../../testing/fakes';
 import {fakeVscode, installVscode} from '../../testing/install_vscode';
@@ -53,6 +60,12 @@ class TestApi implements Api {
 
   setGetRepoState(fn: () => Promise<RepoState>) {
     this.getRepoStateImpl = fn;
+  }
+
+  async waitUntilInitialized(): Promise<void> {}
+
+  getRepoAndWorkingCopyState(): RepoAndWorkingCopyState | undefined {
+    return undefined;
   }
 
   getRepoState(): Promise<RepoState> {

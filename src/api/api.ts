@@ -260,13 +260,23 @@ export interface FileMetadata {
 
 /** The JJ API exposed to the UI layer. */
 export interface Api {
-  onStateChanged: vscode.Event<void>;
+  /** Event fired whenever authoritative or optimistic repository state updates. */
+  readonly onStateChanged: vscode.Event<void>;
 
-  /**
-   * Returns the current state of the repository.
-   */
+  /** Resolves once the initial repository state has been loaded. */
+  waitUntilInitialized(): Promise<void>;
+
+  /** Waits for initialization if needed and returns the latest RepoState. */
   getRepoState(): Promise<RepoState>;
 
+  /**
+   * Returns the latest repository and working-copy state (including any
+   * buffered optimistic file changes), or `undefined` prior to initialization.
+   */
+  getRepoAndWorkingCopyState(): RepoAndWorkingCopyState | undefined;
+
+  /** Forces an authoritative repository state refresh when supported. */
+  refresh?(): Promise<void>;
   /**
    * Reads the contents of a file at the specified commit or at its combined
    * parents.
