@@ -66,14 +66,19 @@ describe('SelectedCommitManager', () => {
     const commits = await getCommits();
     const c1 = findByDescription(commits, 'c1');
 
+    expect(manager.getSelectedCommit()).toBeUndefined();
+
     manager.updateCommits(commits);
     expect(emitted).toEqual([undefined]);
+    expect(manager.getSelectedCommit()).toBeUndefined();
 
     manager.updateSelectedCommit(c1);
     expect(emitted).toEqual([undefined, c1]);
+    expect(manager.getSelectedCommit()).toEqual(c1);
 
     manager.updateSelectedCommit(undefined);
     expect(emitted).toEqual([undefined, c1, undefined]);
+    expect(manager.getSelectedCommit()).toBeUndefined();
   });
 
   it('resolves a commit selected before updateCommits once commits are provided', async () => {
@@ -86,9 +91,11 @@ describe('SelectedCommitManager', () => {
 
     manager.updateSelectedCommit(c1);
     expect(emitted).toEqual([undefined]);
+    expect(manager.getSelectedCommit()).toBeUndefined();
 
     manager.updateCommits(commits);
     expect(emitted).toEqual([undefined, c1]);
+    expect(manager.getSelectedCommit()).toEqual(c1);
   });
 
   it('clears selection when selecting the working copy commit, its only parent, or an immutable commit', async () => {
@@ -105,22 +112,27 @@ describe('SelectedCommitManager', () => {
     manager.updateCommits(commits);
     manager.updateSelectedCommit(c1);
     expect(emitted[emitted.length - 1]).toEqual(c1);
+    expect(manager.getSelectedCommit()).toEqual(c1);
 
     // Selecting the working copy commit clears the selection.
     manager.updateSelectedCommit(wc);
     expect(emitted[emitted.length - 1]).toBeUndefined();
+    expect(manager.getSelectedCommit()).toBeUndefined();
 
     // Selecting the working copy commit's only parent (c2) clears the selection.
     manager.updateSelectedCommit(c2);
     expect(emitted[emitted.length - 1]).toBeUndefined();
+    expect(manager.getSelectedCommit()).toBeUndefined();
 
     // Selecting the immutable root commit clears the selection.
     manager.updateSelectedCommit(root);
     expect(emitted[emitted.length - 1]).toBeUndefined();
+    expect(manager.getSelectedCommit()).toBeUndefined();
 
     // Marking c1 as immutable clears the selection when updated.
     manager.updateSelectedCommit(c1);
     expect(emitted[emitted.length - 1]).toEqual(c1);
+    expect(manager.getSelectedCommit()).toEqual(c1);
     await jj(
       'config',
       'set',
@@ -130,6 +142,7 @@ describe('SelectedCommitManager', () => {
     );
     manager.updateCommits(await getCommits());
     expect(emitted[emitted.length - 1]).toBeUndefined();
+    expect(manager.getSelectedCommit()).toBeUndefined();
   });
 
   it('allows selecting a parent of the working copy when the working copy is a merge commit', async () => {
@@ -173,6 +186,7 @@ describe('SelectedCommitManager', () => {
 
     manager.updateCommits(updatedCommits);
     expect(emitted[emitted.length - 1]).toEqual(rewrittenC1);
+    expect(manager.getSelectedCommit()).toEqual(rewrittenC1);
   });
 
   it('clears selection when the working copy moves so the selected commit becomes the working copy or its only parent', async () => {
@@ -202,6 +216,7 @@ describe('SelectedCommitManager', () => {
     await jj('edit', currentC2.changeId.hex);
     manager.updateCommits(await getCommits());
     expect(emitted[emitted.length - 1]).toBeUndefined();
+    expect(manager.getSelectedCommit()).toBeUndefined();
   });
 
   it('clears selection when the selected commit is abandoned', async () => {
@@ -219,6 +234,7 @@ describe('SelectedCommitManager', () => {
     await jj('abandon', c1.changeId.hex);
     manager.updateCommits(await getCommits());
     expect(emitted[emitted.length - 1]).toBeUndefined();
+    expect(manager.getSelectedCommit()).toBeUndefined();
   });
 
   it('clears selection when the selected commit diverges', async () => {
@@ -246,6 +262,7 @@ describe('SelectedCommitManager', () => {
 
     manager.updateCommits(await getCommits());
     expect(emitted[emitted.length - 1]).toBeUndefined();
+    expect(manager.getSelectedCommit()).toBeUndefined();
   });
 
   it('stops emitting events after dispose', async () => {
