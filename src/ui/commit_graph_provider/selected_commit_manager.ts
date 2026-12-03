@@ -31,7 +31,7 @@ import {
  * its latest version in `commits` and cleared if it no longer exists, has
  * diverged, is immutable, is the working copy commit, or is the working copy
  * commit's only parent. The resulting selection is emitted through
- * `onDidChange`.
+ * `onDidChange` and can be read via `getSelectedCommit`.
  */
 export class SelectedCommitManager<T extends Commit = Commit>
   implements vscode.Disposable
@@ -50,6 +50,14 @@ export class SelectedCommitManager<T extends Commit = Commit>
    */
   readonly onDidChange: vscode.Event<T | undefined> =
     this.onDidChangeEmitter.event;
+
+  /**
+   * Returns the currently resolved selected commit, or `undefined` if no commit
+   * is selected or commits have not yet been provided.
+   */
+  getSelectedCommit(): T | undefined {
+    return this.commits ? this.selected : undefined;
+  }
 
   /**
    * Updates the selected commit (or clears it when `undefined`), resolves it
