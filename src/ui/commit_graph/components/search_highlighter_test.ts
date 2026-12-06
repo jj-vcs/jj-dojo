@@ -456,5 +456,65 @@ describe('search_highlighter', () => {
         behavior: 'instant',
       });
     });
+
+    it('uses measured jj-top-bar height when greater than zero', () => {
+      rootElement = newFakeElement({
+        shadowRoot: {
+          querySelector: (selector: string) =>
+            selector === 'jj-commit-graph'
+              ? {
+                  shadowRoot: {
+                    querySelector: (inner: string) =>
+                      inner === 'jj-top-bar'
+                        ? {getBoundingClientRect: () => ({height: 52})}
+                        : null,
+                  },
+                }
+              : null,
+        } as unknown as {childNodes: HTMLElement[]},
+      });
+      // Top padding is measured 52px + 8px = 60px, so top=55px needs scrolling.
+      const range = createRangeWithRect({top: 55, bottom: 75, height: 20});
+
+      scrollRangeIntoView(range);
+
+      expect(scrollToSpy).toHaveBeenCalledWith({
+        top: INITIAL_SCROLL_Y + 55 - 60,
+        behavior: 'instant',
+      });
+    });
+
+    it('falls back to TOP_BAR_HEIGHT when jj-top-bar height is zero', () => {
+      rootElement = newFakeElement({
+        shadowRoot: {
+          querySelector: (selector: string) =>
+            selector === 'jj-commit-graph'
+              ? {
+                  shadowRoot: {
+                    querySelector: (inner: string) =>
+                      inner === 'jj-top-bar'
+                        ? {getBoundingClientRect: () => ({height: 0})}
+                        : null,
+                  },
+                }
+              : null,
+        } as unknown as {childNodes: HTMLElement[]},
+      });
+      // Falls back to TOP_BAR_HEIGHT (35) + 8 = 43px, so top=44px is in view.
+      const inViewRange = createRangeWithRect({top: 44, bottom: 64, height: 20});
+      scrollRangeIntoView(inViewRange);
+      expect(scrollToSpy).not.toHaveBeenCalled();
+
+      const obscuredRange = createRangeWithRect({
+        top: 20,
+        bottom: 44,
+        height: 24,
+      });
+      scrollRangeIntoView(obscuredRange);
+      expect(scrollToSpy).toHaveBeenCalledWith({
+        top: INITIAL_SCROLL_Y + 20 - TOP_PADDING,
+        behavior: 'instant',
+      });
+    });
   });
 });

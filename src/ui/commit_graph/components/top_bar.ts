@@ -15,11 +15,17 @@
  * limitations under the License.
  */
 
-import {css, html} from 'lit';
+import {css, html, nothing} from 'lit';
 import {customElement, property, state} from 'lit/decorators';
+import {classMap} from 'lit/directives/class-map';
 import {ifDefined} from 'lit/directives/if-defined';
+import 'vscode-elements/main';
 import type {ExtensionShape} from '../api/extension_shape';
-import type {CommitGraphState} from '../api/types';
+import {
+  type CommitGraphState,
+  type TopBarButton,
+  TopBarButtonStyle,
+} from '../api/types';
 import {TOP_BAR_HEIGHT} from './constants';
 import {openContextMenu} from './context_menu_provider';
 import {GARBAGE_SECTION_TARGET} from './drag_and_drop_state';
@@ -35,29 +41,280 @@ class JjTopBar extends JjDragAndDropAllTargetsSubscriber {
       position: sticky;
       z-index: 10;
       top: 0px;
-      background-color: var(--vscode-sideBarStickyScroll-background);
-      height: ${TOP_BAR_HEIGHT}px;
+      background-color: var(
+        --vscode-sideBarStickyScroll-background,
+        var(--vscode-sideBar-background)
+      );
     }
     .container {
-      background-color: var(--vscode-sideBar-background);
+      position: relative;
+    }
+    .container.is-dragging {
+      min-height: ${TOP_BAR_HEIGHT + 2}px;
     }
     .container[scolled-down] {
       box-shadow: 0 4px 2px -2px var(--vscode-sideBarStickyScroll-shadow);
     }
-    .top-bar-left {
+    .top-bar {
+      --item-radius: 5px;
+      --btn-radius: var(--item-radius);
+      --bar-gap: 4px;
+      border-bottom: 1px solid
+        var(
+          --vscode-sideBarSectionHeader-border,
+          var(--vscode-editorWidget-border)
+        );
+      box-sizing: border-box;
       display: flex;
-      gap: 5px;
-      padding: 5px;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--bar-gap);
+      padding: 3px 6px 4px;
     }
-    .codicon {
-      color: var(--vscode-button-secondaryForeground);
+    .top-bar.is-hidden {
+      visibility: hidden;
+    }
+    .garbage-overlay {
+      position: absolute;
+      inset: 0;
+      height: auto;
+      margin: 1px 5px 2px;
+    }
+    .top-bar[data-style='icon and label'] {
+      --item-radius: 6px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+      align-items: stretch;
+      padding-bottom: 5px;
+    }
+    .top-bar[data-style='label only'] {
+      align-items: stretch;
+      --bar-gap: 6px;
+      padding: 4px 6px;
+    }
+    .top-bar[data-style='icon only'] {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+      align-items: stretch;
+      --bar-gap: 6px;
+      padding: 4px 6px;
+    }
+    .top-bar[data-bordered] {
+      --item-radius: 6px;
+      --btn-radius: calc(var(--item-radius) - 1px);
+      --bar-gap: 4px;
+    }
+    button {
+      font-family: var(--vscode-font-family);
       margin: 0;
-      font-size: 20px;
     }
-
-    vscode-button[isOnlyElement],
-    vscode-button-group[isOnlyElement] {
-      width: calc(100% - 5px);
+    button:disabled {
+      cursor: default;
+    }
+    .item.is-disabled,
+    .item:not(.is-disabled) button:disabled {
+      opacity: 0.4;
+    }
+    button:focus-visible {
+      outline: 1px solid var(--vscode-focusBorder);
+      outline-offset: -1px;
+    }
+    vscode-icon.action-icon {
+      color: var(--vscode-icon-foreground, var(--vscode-foreground));
+    }
+    vscode-icon.primary-icon {
+      color: var(--vscode-textLink-foreground, var(--vscode-button-background));
+    }
+    vscode-icon.chevron-icon {
+      color: var(
+        --vscode-descriptionForeground,
+        var(--vscode-icon-foreground)
+      );
+    }
+    .item {
+      position: relative;
+      display: inline-flex;
+      align-items: stretch;
+      box-sizing: border-box;
+      border-radius: var(--item-radius);
+      min-width: 0;
+      max-width: 100%;
+    }
+    .top-bar[data-style='icon and label'] .item {
+      display: flex;
+    }
+    .top-bar[data-style='label only'] .item {
+      flex: 1 1 auto;
+      display: flex;
+      justify-content: center;
+      min-height: 26px;
+    }
+    .top-bar[data-style='icon only'] .item {
+      display: flex;
+      justify-content: center;
+      min-height: 26px;
+    }
+    .top-bar[data-bordered] .item {
+      border: 1px solid
+        var(
+          --vscode-contrastBorder,
+          color-mix(in srgb, var(--vscode-foreground) 14%, transparent)
+        );
+    }
+    .top-bar:not([data-bordered]) .item.is-primary:not(:last-child)::after {
+      content: '';
+      position: absolute;
+      right: calc(var(--bar-gap) / -2 - 0.5px);
+      top: 4px;
+      bottom: 4px;
+      width: 1px;
+      background-color: var(
+        --vscode-contrastBorder,
+        color-mix(in srgb, var(--vscode-foreground) 20%, transparent)
+      );
+      pointer-events: none;
+    }
+    .top-bar[data-style='icon and label']:not([data-bordered])
+      .item.is-primary:not(:last-child)::after {
+      top: 6px;
+      bottom: 6px;
+    }
+    .main {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      overflow: hidden;
+      background: transparent;
+      border: none;
+      border-radius: var(--btn-radius);
+      color: var(--vscode-foreground);
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 120ms ease;
+    }
+    .main:not(:disabled):hover {
+      background-color: var(
+        --vscode-toolbar-hoverBackground,
+        var(--vscode-list-hoverBackground)
+      );
+    }
+    .top-bar[data-style='icon only']
+      .item.is-primary
+      .main:not(:disabled):hover {
+      background-color: color-mix(
+        in srgb,
+        var(--vscode-textLink-foreground, var(--vscode-button-background)) 16%,
+        transparent
+      );
+    }
+    .main:not(:disabled):not(:focus-visible):hover,
+    .chevron:not(:disabled):not(:focus-visible):hover {
+      outline: 1px dashed var(--vscode-toolbar-hoverOutline, transparent);
+      outline-offset: -1px;
+    }
+    .is-split .main {
+      position: relative;
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+    .is-split .main::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      top: 6px;
+      bottom: 6px;
+      width: 1px;
+      background-color: var(
+        --vscode-contrastBorder,
+        color-mix(in srgb, var(--vscode-foreground) 18%, transparent)
+      );
+      opacity: 0.45;
+      transition: opacity 120ms ease;
+      pointer-events: none;
+    }
+    .item.is-split:has(button:not(:disabled):hover) .main::after {
+      opacity: 1;
+    }
+    .top-bar[data-style='icon and label'] .main {
+      flex: 1 1 auto;
+      flex-direction: column;
+      gap: 2px;
+      padding: 4px 2px 3px;
+    }
+    .top-bar[data-style='icon and label'] .is-split .main {
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+    .top-bar[data-style='icon and label'] .is-split .main::after {
+      top: 7px;
+      bottom: 7px;
+    }
+    .top-bar[data-style='label only'] .main {
+      flex: 0 1 auto;
+      padding: 0 6px;
+      font-size: calc(var(--vscode-font-size, 13px) * 12 / 13);
+      line-height: 1.33;
+      white-space: nowrap;
+    }
+    .top-bar[data-style='label only'] .is-split .main {
+      padding: 0 5px 0 6px;
+    }
+    .top-bar[data-style='label only'][data-bordered] .main {
+      flex: 1 1 auto;
+    }
+    .top-bar[data-style='icon only'] .main {
+      flex: 0 1 auto;
+      min-width: 28px;
+      padding: 0 7px;
+      font-size: calc(var(--vscode-font-size, 13px) * 11.5 / 13);
+    }
+    .top-bar[data-style='icon only'] .is-split .main {
+      padding: 0 6px 0 7px;
+    }
+    .top-bar[data-style='icon only'][data-bordered] .main {
+      flex: 1 1 auto;
+    }
+    .label {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .top-bar[data-style='icon and label'] .label {
+      font-size: calc(var(--vscode-font-size, 13px) * 10.5 / 13);
+      line-height: 1.24;
+    }
+    .chevron {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      background: transparent;
+      border: none;
+      border-radius: 0 var(--btn-radius) var(--btn-radius) 0;
+      cursor: pointer;
+      transition: background-color 120ms ease;
+    }
+    .chevron:not(:disabled):hover {
+      background-color: var(
+        --vscode-toolbar-activeBackground,
+        var(
+          --vscode-toolbar-hoverBackground,
+          var(--vscode-list-hoverBackground)
+        )
+      );
+    }
+    .top-bar[data-style='icon and label'] .chevron {
+      padding: 0 3px;
+    }
+    .top-bar[data-style='label only'] .chevron {
+      width: 16px;
+      padding: 0;
+    }
+    .top-bar[data-style='icon only'] .chevron {
+      width: 17px;
+      padding: 0;
     }
   `;
 
@@ -87,89 +344,191 @@ class JjTopBar extends JjDragAndDropAllTargetsSubscriber {
   };
 
   override render() {
+    const isDragged = this.dragged !== undefined;
     return html`
       <div
-        class="container"
+        class=${classMap({container: true, 'is-dragging': isDragged})}
         ?scolled-down=${this.scrolledDown}
         @click=${() => {
           void this.extensionApi.$clearMultiSelection(this.state.repoName);
         }}
+        @contextmenu=${this.openTopBarContextMenu}
       >
-        ${this.renderBody()}
+        ${this.renderBody(isDragged)}
       </div>
     `;
   }
 
-  private renderBody() {
-    if (this.dragged) {
-      return this.renderGarbageSection();
-    }
-    return this.renderButtonGroup();
+  private renderBody(isDragged: boolean) {
+    return html`
+      ${this.renderButtonGroup(isDragged)}
+      ${isDragged ? this.renderGarbageSection() : nothing}
+    `;
   }
 
-  private renderButtonGroup() {
-    const isOnlyElement = this.state.topBarButtons.length === 1;
-    const buttons = this.state.topBarButtons.map(({left, right}) => {
-      if (right === undefined) {
-        return html` <vscode-button
-          ?isOnlyElement=${isOnlyElement}
-          ?disabled=${left.disabled}
-          title="${ifDefined(left.command.tooltip)}"
-          @click=${(event: MouseEvent) => {
-            event.stopPropagation();
-            void this.extensionApi.$executeCommand(
-              this.state.repoName,
-              left.command.command,
-              left.command.arguments,
-            );
-          }}
-          >${left.command.title}</vscode-button
-        >`;
-      }
-      const dataVscodeContext = `{
-        "origin": "${right.origin}",
-        "primaryCommand": "${left.command.command}",
-        "preventDefaultContextMenuItems": true
-      }`;
-      return html`
-        <vscode-button-group ?isOnlyElement=${isOnlyElement}>
-          <vscode-button
-            ?isOnlyElement=${isOnlyElement}
-            ?disabled=${left.disabled}
-            title="${ifDefined(left.command.tooltip)}"
-            @click=${(event: MouseEvent) => {
-              event.stopPropagation();
-              void this.extensionApi.$executeCommand(
-                this.state.repoName,
-                left.command.command,
-                left.command.arguments,
-              );
-            }}
-            >${left.command.title}</vscode-button
-          >
-          <vscode-button
-            ?disabled=${right.disabled ?? false}
-            icon="chevron-down"
-            @click=${(event: MouseEvent) => {
-              event.stopPropagation();
-              const target = (
-                event.target as HTMLElement
-              ).getBoundingClientRect();
-              openContextMenu({
-                dataVscodeContext,
-                clientX: target.left,
-                clientY: target.bottom,
-              });
-            }}
-          ></vscode-button>
-        </vscode-button-group>
-      `;
-    });
-    return html`<div class="top-bar-left">${buttons}</div>`;
+  private renderButtonGroup(isDragged: boolean) {
+    const style =
+      this.state.options.topBarButtonStyle ??
+      (this.state.topBarButtons.some((button) => button.left.icon !== undefined)
+        ? TopBarButtonStyle.ICON_AND_LABEL
+        : TopBarButtonStyle.LABEL_ONLY);
+    const showBorder = this.state.options.topBarButtonBorder === true;
+    return html`
+      <div
+        class=${classMap({'top-bar': true, 'is-hidden': isDragged})}
+        data-style=${style}
+        ?data-bordered=${showBorder}
+        ?inert=${isDragged}
+        aria-hidden=${ifDefined(isDragged ? 'true' : undefined)}
+      >
+        ${this.state.topBarButtons.map((button, index) =>
+          this.renderButton(button, index, style),
+        )}
+      </div>
+    `;
   }
+
+  private renderButton(
+    button: TopBarButton,
+    index: number,
+    style: TopBarButtonStyle,
+  ) {
+    const {left, right} = button;
+    const isSplit = right !== undefined;
+    const isPrimary = index === 0;
+    const isDisabled = left.disabled && (right === undefined || right.disabled);
+    const icon = style === TopBarButtonStyle.LABEL_ONLY ? undefined : left.icon;
+    const isIconOnly = style === TopBarButtonStyle.ICON_ONLY;
+    const showLabel = !isIconOnly || icon === undefined;
+    const {title, tooltip} = left.command;
+    const normalizedTitle = title || undefined;
+    const normalizedTooltip = tooltip || undefined;
+    const buttonTitle =
+      isIconOnly &&
+      normalizedTitle &&
+      normalizedTooltip &&
+      normalizedTitle !== normalizedTooltip
+        ? `${normalizedTitle} — ${normalizedTooltip}`
+        : (normalizedTooltip ?? (isIconOnly ? normalizedTitle : undefined));
+    const ariaLabel = isIconOnly
+      ? (normalizedTitle ?? normalizedTooltip)
+      : undefined;
+
+    return html`
+      <div
+        class=${classMap({
+          item: true,
+          'is-split': isSplit,
+          'is-primary': isPrimary,
+          'is-disabled': isDisabled,
+        })}
+      >
+        <button
+          type="button"
+          class="main"
+          data-top-bar-action
+          ?disabled=${left.disabled}
+          aria-label=${ifDefined(ariaLabel)}
+          title=${ifDefined(buttonTitle)}
+          @click=${(event: MouseEvent) => {
+            this.executeButtonCommand(event, left);
+          }}
+        >
+          ${icon
+            ? html`<vscode-icon
+                class=${classMap({
+                  'action-icon': true,
+                  'primary-icon': isPrimary,
+                })}
+                name=${icon}
+                .size=${15}
+              ></vscode-icon>`
+            : nothing}
+          ${showLabel ? html`<span class="label">${title}</span>` : nothing}
+        </button>
+        ${isSplit ? this.renderSplitChevron(left, right) : nothing}
+      </div>
+    `;
+  }
+
+  private renderSplitChevron(
+    left: TopBarButton['left'],
+    right: NonNullable<TopBarButton['right']>,
+  ) {
+    const label = left.command.title
+      ? `More ${left.command.title} options`
+      : 'More options';
+    return html`
+      <button
+        type="button"
+        class="chevron"
+        data-top-bar-chevron
+        ?disabled=${right.disabled}
+        aria-label=${label}
+        aria-haspopup="menu"
+        title=${label}
+        @click=${(event: MouseEvent) => {
+          this.openSplitMenu(event, left, right);
+        }}
+      >
+        <vscode-icon
+          class="chevron-icon"
+          name="chevron-down"
+          .size=${10}
+        ></vscode-icon>
+      </button>
+    `;
+  }
+
+  private executeButtonCommand(
+    event: MouseEvent,
+    left: TopBarButton['left'],
+  ) {
+    event.stopPropagation();
+    void this.extensionApi.$executeCommand(
+      this.state.repoName,
+      left.command.command,
+      left.command.arguments,
+    );
+  }
+
+  private openSplitMenu(
+    event: MouseEvent,
+    left: TopBarButton['left'],
+    right: NonNullable<TopBarButton['right']>,
+  ) {
+    event.stopPropagation();
+    if (!(event.currentTarget instanceof HTMLElement)) {
+      return;
+    }
+    const target = event.currentTarget.getBoundingClientRect();
+    openContextMenu({
+      dataVscodeContext: JSON.stringify({
+        origin: right.origin,
+        primaryCommand: left.command.command,
+        preventDefaultContextMenuItems: true,
+      }),
+      clientX: target.left,
+      clientY: target.bottom,
+    });
+  }
+
+  private readonly openTopBarContextMenu = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+    openContextMenu({
+      dataVscodeContext: JSON.stringify({
+        origin: 'topBar',
+        preventDefaultContextMenuItems: true,
+      }),
+      clientX: event.clientX,
+      clientY: event.clientY,
+    });
+  };
 
   private renderGarbageSection() {
     return html`<jj-garbage-section
+      class="garbage-overlay"
       .subscribedTarget=${GARBAGE_SECTION_TARGET}
       .extensionApi=${this.extensionApi}
       .state=${this.state}
