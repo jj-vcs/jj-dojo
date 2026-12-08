@@ -10,7 +10,7 @@ overrides:
   js-yaml: ^4.3.0
   tmp: ^0.2.7
 
-packageExtensionsChecksum: 82f436668c8f0d608b95e6568c2e265d
+packageExtensionsChecksum: df991e1f6718a5b338824a5a47858d88
 
 importers:
 
@@ -34,6 +34,9 @@ importers:
       safevalues:
         specifier: ^1.2.0
         version: 1.2.0
+      vscode-uri:
+        specifier: ^3.1.0
+        version: 3.1.0
     devDependencies:
       '@types/jasmine':
         specifier: ^6.0.0
@@ -59,9 +62,6 @@ importers:
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
-      vscode-uri:
-        specifier: ^3.1.0
-        version: 3.1.0
 
 packages:
 
@@ -2382,7 +2382,11 @@ snapshots:
 
   '@secretlint/profiler@10.2.2': {}
 
-  '@secretlint/resolver@10.2.2': {}
+  '@secretlint/resolver@10.2.2':
+    dependencies:
+      '@secretlint/secretlint-formatter-sarif': 10.2.2
+      '@secretlint/secretlint-rule-no-dotenv': 10.2.2
+      '@secretlint/secretlint-rule-preset-recommend': 10.2.2
 
   '@secretlint/secretlint-formatter-sarif@10.2.2':
     dependencies:

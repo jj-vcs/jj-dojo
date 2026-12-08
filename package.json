@@ -81,8 +81,7 @@
     "gts": "^7.0.0",
     "jasmine": "^6.3.0",
     "ts-node": "^10.9.2",
-    "typescript": "^6.0.3",
-    "vscode-uri": "^3.1.0"
+    "typescript": "^6.0.3"
   },
   "overrides": {
     "brace-expansion@1": "^1.1.18",
@@ -99,6 +98,13 @@
       "tmp": "^0.2.7"
     },
     "packageExtensions": {
+      "@secretlint/resolver": {
+        "dependencies": {
+          "@secretlint/secretlint-formatter-sarif": "^10.2.2",
+          "@secretlint/secretlint-rule-no-dotenv": "^10.2.2",
+          "@secretlint/secretlint-rule-preset-recommend": "^10.2.2"
+        }
+      },
       "gts": {
         "dependencies": {
           "globals": "^15.15.0"
@@ -112,6 +118,7 @@
     "@vscode/codicons": "0.0.46-24",
     "jsonc-parser": "^3.3.1",
     "lit": "^3.3.3",
-    "safevalues": "^1.2.0"
+    "safevalues": "^1.2.0",
+    "vscode-uri": "^3.1.0"
   }
 }
