@@ -29,4 +29,11 @@ The GitHub Actions runner executes `pnpm install --frozen-lockfile --lockfile-on
 
 ## Packaging into a VSIX
 
-Run `npm run package` to output a `./bazel-bin/jj-dojo.vsix` file. To install the packaged extension locally, run `code --install-extension bazel-bin/jj-dojo.vsix`
+Run `npm run package` (or `bazel build //:vsix`) to build a standalone VSIX for your host platform at `./bazel-bin/jj-dojo.vsix`. To install the packaged extension locally, run `code --install-extension bazel-bin/jj-dojo.vsix`.
+
+You can build cross-platform VSIXes hermetically from any host OS:
+
+- **Single target platform**: `bazel build //:vsix_<slug>` where `<slug>` is one of `linux_x64`, `linux_arm64`, `darwin_x64`, `darwin_arm64`, `win32_x64`, or `win32_arm64`. Output filenames use hyphenated VS Code target names (for example, `//:vsix_linux_x64` writes `bazel-bin/jj-dojo-linux-x64.vsix`).
+- **All target platforms**: `bazel build //:vsix_all`.
+
+The Bazel build bundles `dist/extension.js` and its runtime `dependencies` (such as `jsonc-parser` and `vscode-uri`) with `esbuild`. It also packages the target platform's `@parcel/watcher` native binary at `dist/watcher.node`, so the `.vsix` requires no external `node_modules`.

@@ -25,8 +25,9 @@ Since the main task now is to migrate code from internal, only Google devs with 
 To build, test, and package the extension locally with Bazel:
 
 - **Build extension:** `bazel build //:extension` (or `npm run build`)
-- **Package VSIX:** `bazel build //:vsix` (or `npm run package`) &rarr; outputs `bazel-bin/jj-dojo.vsix`
-- **Run tests:** `bazel test //:test` (or `npm test`)
+- **Package host VSIX:** `bazel build //:vsix` (or `npm run package`) &rarr; outputs `bazel-bin/jj-dojo.vsix`
+- **Package all target VSIXes:** `bazel build //:vsix_all` (or `bazel build //:vsix_<slug>` for `linux_x64`, `linux_arm64`, `darwin_x64`, `darwin_arm64`, `win32_x64`, `win32_arm64`)
+- **Run tests:** `bazel test //...` (or `npm test`)
 
 ## Disclaimer
 
