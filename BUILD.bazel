@@ -74,8 +74,6 @@ vsce_bin.vsce(
     args = [
         "package",
         "--allow-missing-repository",
-        "--allow-package-all-secrets",
-        "--allow-package-env-file",
         "--no-dependencies",
         "--out",
         "jj-dojo.vsix",
