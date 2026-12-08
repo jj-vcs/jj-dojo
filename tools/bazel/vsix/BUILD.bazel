@@ -88,3 +88,15 @@ js_test(
     ],
     entry_point = "bundle_smoke_test.mjs",
 )
+
+js_test(
+    name = "vsix_contents_test",
+    size = "small",
+    chdir = "",
+    data = [
+        "test_helpers.mjs",
+        "//:vsix",
+        "//:vsix_all",
+    ],
+    entry_point = "vsix_contents_test.mjs",
+)

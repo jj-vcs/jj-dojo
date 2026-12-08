@@ -17,10 +17,10 @@ load("@aspect_bazel_lib//lib:copy_file.bzl", "copy_file")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
-load("@npm//:@vscode/vsce/package_json.bzl", vsce_bin = "bin")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//:jasmine/package_json.bzl", jasmine_bin = "bin")
 load("//tools/bazel/addlicense:defs.bzl", "addlicense")
+load("//tools/bazel/vsix:defs.bzl", "vsix_package")
 load("//tools/bazel/vsix:platforms.bzl", "VSIX_PLATFORMS")
 
 addlicense(
@@ -97,28 +97,47 @@ alias(
     actual = "@pnpm//:pnpm",
 )
 
-vsce_bin.vsce(
-    name = "vsix",
+_VSIX_COMMON_SRCS = [
+    ".vscodeignore",
+    "LICENSE",
+    "README.md",
+    "package.json",
+    ":extension_bundle",
+    "//src/ui/commit_graph:codicons",
+    "//src/ui/commit_graph:webview_bundle",
+    "//src/ui/commit_graph/components:styles",
+]
+
+[
+    vsix_package(
+        name = "vsix_" + meta["slug"],
+        srcs = _VSIX_COMMON_SRCS,
+        out = "jj-dojo-" + target + ".vsix",
+        slug = meta["slug"],
+        target = target,
+        visibility = ["//visibility:public"],
+    )
+    for target, meta in VSIX_PLATFORMS.items()
+]
+
+filegroup(
+    name = "vsix_all",
     srcs = [
-        ".vscodeignore",
-        "LICENSE",
-        "README.md",
-        "package.json",
-        ":extension_bundle",
-        ":host_watcher_node",
-        "//src/ui/commit_graph:codicons",
-        "//src/ui/commit_graph:webview_bundle",
-        "//src/ui/commit_graph/components:styles",
+        ":vsix_" + meta["slug"]
+        for meta in VSIX_PLATFORMS.values()
     ],
-    outs = [
-        "jj-dojo.vsix",
-    ],
-    args = [
-        "package",
-        "--allow-missing-repository",
-        "--no-dependencies",
-        "--out",
-        "jj-dojo.vsix",
-    ],
-    chdir = package_name(),
+    visibility = ["//visibility:public"],
+)
+
+copy_file(
+    name = "vsix",
+    src = select(
+        {
+            "//tools/bazel/vsix:is_" + meta["slug"]: ":vsix_" + meta["slug"]
+            for meta in VSIX_PLATFORMS.values()
+        },
+        no_match_error = "Unsupported host platform for //:vsix; build a specific //:vsix_<slug> target instead.",
+    ),
+    out = "jj-dojo.vsix",
+    visibility = ["//visibility:public"],
 )

@@ -13,13 +13,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Bazel rules for extracting platform-specific VSIX native binaries."""
+"""Bazel rules and macros for cross-platform VSIX packaging."""
 
 load(
     "@aspect_bazel_lib//lib:copy_file.bzl",
     "COPY_FILE_TOOLCHAINS",
     "copy_file_action",
 )
+load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
+load("@npm//:@vscode/vsce/package_json.bzl", vsce_bin = "bin")
 
 def _target_platform_transition_impl(_settings, attr):
     return {"//command_line_option:platforms": str(attr.target_platform)}
@@ -89,3 +91,63 @@ extract_parcel_watcher_node = rule(
     toolchains = COPY_FILE_TOOLCHAINS,
     doc = "Extracts a target platform's @parcel/watcher watcher.node prebuild via a Bazel platform transition.",
 )
+
+def vsix_package(
+        name,
+        srcs,
+        target,
+        slug,
+        out,
+        visibility = None):
+    """Stages extension runtime artifacts and builds a deterministic target-platform VSIX.
+
+    Must be invoked from the root Bazel package (`//`) so relative `chdir` and
+    `--out` paths resolve cleanly to root `bazel-bin/`.
+
+    Args:
+        name: Target name for the generated VSIX (e.g. `vsix_linux_x64`).
+        srcs: Runtime files and targets to stage (excluding `watcher.node`).
+        target: VS Code Marketplace `--target` string (e.g. `linux-x64`).
+        slug: Bazel-safe platform slug (e.g. `linux_x64`), matching
+            `//tools/bazel/vsix:watcher_node_<slug>`.
+        out: Output `.vsix` filename (e.g. `jj-dojo-linux-x64.vsix`).
+        visibility: Optional Bazel visibility for the VSIX target.
+    """
+    if native.package_name() != "":
+        fail("vsix_package must be invoked from the root Bazel package (got '%s')." % native.package_name())
+
+    watcher_node = "//tools/bazel/vsix:watcher_node_" + slug
+    stage_name = "_" + name + "_stage"
+    copy_to_directory(
+        name = stage_name,
+        srcs = srcs + [watcher_node],
+        root_paths = ["."],
+        exclude_srcs_patterns = ["**/*.map"],
+        replace_prefixes = {
+            "tools/bazel/vsix/watcher/" + slug + "/watcher.node": "dist/watcher.node",
+        },
+    )
+
+    # Pin both SOURCE_DATE_EPOCH (>= 1980-01-01 to avoid DOS year underflow in
+    # yazl) and TZ=UTC (yazl uses local-timezone date getters) for byte-identical
+    # reproducible VSIX archives across developer workstations and CI runners.
+    vsce_bin.vsce(
+        name = name,
+        srcs = [":" + stage_name],
+        outs = [out],
+        args = [
+            "package",
+            "--target",
+            target,
+            "--allow-missing-repository",
+            "--no-dependencies",
+            "--out",
+            "../" + out,
+        ],
+        chdir = stage_name,
+        env = {
+            "SOURCE_DATE_EPOCH": "1704067200",
+            "TZ": "UTC",
+        },
+        visibility = visibility,
+    )
