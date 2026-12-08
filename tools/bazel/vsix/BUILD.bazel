@@ -1,0 +1,90 @@
+# @license
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+load("@aspect_bazel_lib//lib:copy_to_bin.bzl", "copy_to_bin")
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load(":defs.bzl", "extract_parcel_watcher_node")
+load(":platforms.bzl", "VSIX_PLATFORMS")
+
+# Wrap the esbuild config in copy_to_bin so root-package //:extension_bundle
+# receives a generated File rather than a cross-package source File.
+copy_to_bin(
+    name = "esbuild_extension_config",
+    srcs = ["esbuild_extension.config.mjs"],
+    visibility = ["//:__pkg__"],
+)
+
+[
+    (
+        platform(
+            name = "platform_" + meta["slug"],
+            constraint_values = [
+                meta["os"],
+                meta["cpu"],
+            ],
+        ),
+        config_setting(
+            name = "is_" + meta["slug"],
+            constraint_values = [
+                meta["os"],
+                meta["cpu"],
+            ],
+            visibility = ["//:__pkg__"],
+        ),
+        extract_parcel_watcher_node(
+            name = "watcher_node_" + meta["slug"],
+            out = "watcher/" + meta["slug"] + "/watcher.node",
+            parcel_pkg_prefix = meta["parcel_pkg_prefix"],
+            target_platform = ":platform_" + meta["slug"],
+            visibility = ["//:__pkg__"],
+            watcher_pkg = "//:node_modules/@parcel/watcher",
+        ),
+    )
+    for _target, meta in VSIX_PLATFORMS.items()
+]
+
+esbuild(
+    name = "watcher_deps_fixture_bundle",
+    config = ":esbuild_extension_config",
+    entry_point = "watcher_deps_fixture.mjs",
+    external = [
+        "vscode",
+        "*.node",
+    ],
+    format = "cjs",
+    output = "watcher_deps_fixture.bundle.js",
+    platform = "node",
+    target = "node22",
+    tsconfig = "//:tsconfig",
+    deps = [
+        "//:node_modules/@parcel/watcher",
+        "//:node_modules/jsonc-parser",
+        "//:node_modules/vscode-uri",
+    ],
+)
+
+js_test(
+    name = "bundle_smoke_test",
+    size = "small",
+    chdir = "",
+    data = [
+        "test_helpers.mjs",
+        ":watcher_deps_fixture_bundle",
+        "//:extension_bundle",
+        "//:host_watcher_node",
+    ],
+    entry_point = "bundle_smoke_test.mjs",
+)

@@ -13,12 +13,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("@aspect_bazel_lib//lib:copy_file.bzl", "copy_file")
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@npm//:@vscode/vsce/package_json.bzl", vsce_bin = "bin")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//:jasmine/package_json.bzl", jasmine_bin = "bin")
 load("//tools/bazel/addlicense:defs.bzl", "addlicense")
+load("//tools/bazel/vsix:platforms.bzl", "VSIX_PLATFORMS")
 
 addlicense(
     name = "addlicense",
@@ -39,10 +42,50 @@ js_library(
 )
 
 js_library(
+    name = "extension_js",
+    srcs = ["//src"],
+)
+
+esbuild(
+    name = "extension_bundle",
+    config = "//tools/bazel/vsix:esbuild_extension_config",
+    entry_point = "//src:extension.js",
+    external = [
+        "vscode",
+        "*.node",
+    ],
+    format = "cjs",
+    output = "dist/extension.js",
+    platform = "node",
+    sourcemap = "linked",
+    target = "node22",
+    tsconfig = "//:tsconfig",
+    visibility = ["//tools/bazel/vsix:__pkg__"],
+    deps = [
+        ":extension_js",
+        "//:node_modules/@parcel/watcher",
+    ],
+)
+
+copy_file(
+    name = "host_watcher_node",
+    src = select(
+        {
+            "//tools/bazel/vsix:is_" + meta["slug"]: "//tools/bazel/vsix:watcher_node_" + meta["slug"]
+            for meta in VSIX_PLATFORMS.values()
+        },
+        no_match_error = "Unsupported host platform for @parcel/watcher. Supported platforms: " + ", ".join(sorted(VSIX_PLATFORMS.keys())),
+    ),
+    out = "dist/watcher.node",
+    visibility = ["//tools/bazel/vsix:__pkg__"],
+)
+
+js_library(
     name = "extension",
     srcs = [
         "package.json",
-        "//src",
+        ":extension_bundle",
+        ":host_watcher_node",
         "//src/ui/commit_graph:codicons",
         "//src/ui/commit_graph:webview_bundle",
         "//src/ui/commit_graph/components:styles",
@@ -54,8 +97,6 @@ alias(
     actual = "@pnpm//:pnpm",
 )
 
-# TODO: kevincliao - This might not work after https://github.com/jj-vcs/jj-dojo/pull/99,
-# We'll need to package parcel-watcher into the final vsix build.
 vsce_bin.vsce(
     name = "vsix",
     srcs = [
@@ -63,7 +104,8 @@ vsce_bin.vsce(
         "LICENSE",
         "README.md",
         "package.json",
-        "//src",
+        ":extension_bundle",
+        ":host_watcher_node",
         "//src/ui/commit_graph:codicons",
         "//src/ui/commit_graph:webview_bundle",
         "//src/ui/commit_graph/components:styles",

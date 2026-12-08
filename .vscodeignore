@@ -13,6 +13,9 @@ BUILD.bazel
 MODULE.bazel
 MODULE.bazel.lock
 bazel-*
+dist/**
+!dist/extension.js
+!dist/watcher.node
 eslint.config.js
 package-lock.json
 pnpm-lock.yaml
