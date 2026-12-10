@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import {html} from 'lit';
+import {css, html} from 'lit';
 import {customElement, property} from 'lit/decorators';
 import type {ExtensionShape} from '../api/extension_shape';
 import type {CommitGraphState, CommitNode, SplitChip} from '../api/types';
@@ -31,6 +31,32 @@ export class JjCommitRowDraggableSplitChip extends JjDragAndDropAllTargetsSubscr
   @property({attribute: false}) state!: CommitGraphState;
   @property({attribute: false}) node!: CommitNode;
   @property({attribute: false}) chip!: SplitChip;
+
+  static override styles = css`
+    :host {
+      flex: 0 0 auto;
+    }
+    :host([truncatable]) {
+      flex: 0 10000 auto;
+      min-width: 0;
+    }
+    :host([truncatable][hasTitleContent]) {
+      min-width: max-content;
+      min-width: calc-size(max-content, min(size, 100cqi, max(100px, 30cqi)));
+    }
+    :host([truncatable]:hover) {
+      flex-shrink: 0;
+      max-width: 100%;
+    }
+    :host([truncatable]) jj-drag-and-drop-publisher {
+      display: block;
+      width: 100%;
+    }
+    :host([truncatable]) jj-commit-row-split-chip {
+      min-width: 0;
+      max-width: 100%;
+    }
+  `;
 
   override render() {
     const isDragSource =

@@ -22,7 +22,7 @@ import type {ExtensionShape} from '../api/extension_shape';
 import type {CommitGraphState, CommitNode} from '../api/types';
 import {CommitMetadataTextStyle, CommitRowType} from '../api/types';
 
-import './commit_row_chip';
+import {isSplitChipTruncatable} from './commit_row_chip';
 import './time_ago_text';
 import './commit_row_chip_group';
 
@@ -32,9 +32,11 @@ class JjCommitRowTitle extends LitElement {
     :host {
       display: flex;
       gap: 3px;
-      width: 100%;
+      flex: 1 1 0;
+      min-width: 0;
       overflow: hidden;
       align-items: center;
+      container-type: inline-size;
     }
     .title {
       display: flex;
@@ -68,14 +70,27 @@ class JjCommitRowTitle extends LitElement {
   @property({attribute: false}) type!: CommitRowType;
 
   override render() {
-    return html`${this.renderChipGroup()}${this.renderTitle()}`;
+    const metadataTexts = this.getCommitMetadataTexts();
+    const hasTitleContent =
+      this.type !== CommitRowType.FIRST_IN_TWO_LINE_MODE &&
+      (Boolean(this.node.hasConflict) ||
+        Boolean(this.node.hasDiverged) ||
+        metadataTexts.length > 0 ||
+        Boolean(this.node.isElidedRevisions) ||
+        Boolean(this.node.isImmutable) ||
+        this.node.shortDescription.length > 0);
+    return html`${this.renderChipGroup(hasTitleContent)}${hasTitleContent
+      ? this.renderTitle(metadataTexts)
+      : undefined}`;
   }
 
-  private renderChipGroup() {
+  private renderChipGroup(hasTitleContent: boolean) {
     if (this.type === CommitRowType.SECOND_IN_TWO_LINE_MODE) {
       return;
     }
     return html`<jj-commit-row-chip-group
+      ?hasTruncatableChip=${this.node.chips.some(isSplitChipTruncatable)}
+      .hasTitleContent=${hasTitleContent}
       .node=${this.node}
       .extensionApi=${this.extensionApi}
       .state=${this.state}
@@ -83,14 +98,12 @@ class JjCommitRowTitle extends LitElement {
     </jj-commit-row-chip-group>`;
   }
 
-  private renderTitle() {
-    if (this.type === CommitRowType.FIRST_IN_TWO_LINE_MODE) {
-      return;
-    }
+  private renderTitle(metadataTexts: string[]) {
     return html`
       <div class="title">
         ${this.renderConflictText()} ${this.renderDivergentText()}
-        ${this.renderCommitMetadataText()} ${this.renderShortDescription()}
+        ${metadataTexts.map((text) => this.renderHighlightedText(text))}
+        ${this.renderShortDescription()}
       </div>
     `;
   }
@@ -109,12 +122,12 @@ class JjCommitRowTitle extends LitElement {
     return html``;
   }
 
-  private renderCommitMetadataText() {
+  private getCommitMetadataTexts(): string[] {
     if (this.node.isElidedRevisions) {
-      return html``;
+      return [];
     }
 
-    const text = [];
+    const text: string[] = [];
 
     const isEmpty = this.node.isEmpty;
     const noDescriptionSet = this.node.shortDescription.length === 0;
@@ -123,25 +136,25 @@ class JjCommitRowTitle extends LitElement {
       case undefined:
       case CommitMetadataTextStyle.SHOW_EMPTY_AND_NO_DESCRIPTION_SET:
         if (isEmpty) {
-          text.push(this.renderHighlightedText('(empty)'));
+          text.push('(empty)');
         }
         if (noDescriptionSet) {
-          text.push(this.renderHighlightedText('(no description set)'));
+          text.push('(no description set)');
         }
         break;
       case CommitMetadataTextStyle.SHOW_EMPTY_AND_HAS_CHANGES:
         if (isEmpty && noDescriptionSet) {
           break;
         } else if (isEmpty) {
-          text.push(this.renderHighlightedText('(empty)'));
+          text.push('(empty)');
         } else if (noDescriptionSet) {
-          text.push(this.renderHighlightedText('(has changes)'));
+          text.push('(has changes)');
         }
         break;
       default:
         checkExhaustive(this.state.options.commitMetadataTextStyle);
     }
-    return html`${text}`;
+    return text;
   }
 
   private renderHighlightedText(text: string) {
