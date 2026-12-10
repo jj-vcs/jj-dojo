@@ -27,6 +27,13 @@ import {getSearchBoxManager} from './search_box_state';
 import './codicon';
 
 /**
+ * Returns whether either side of a split chip opts into dynamic truncation.
+ */
+export function isSplitChipTruncatable(chip: SplitChip): boolean {
+  return Boolean(chip.left.truncateToFit || chip.right?.chip.truncateToFit);
+}
+
+/**
  * A component that renders a single bookmark chip.
  */
 @customElement('jj-commit-row-split-chip')
@@ -41,6 +48,7 @@ export class JjCommitRowSplitChip extends LitElement {
   static override styles = css`
     :host {
       display: flex;
+      flex-shrink: 0;
     }
   `;
 
@@ -54,6 +62,7 @@ export class JjCommitRowSplitChip extends LitElement {
     if (this.chip.right) {
       return html`
         <jj-commit-row-split-chip-internal
+          ?truncatable=${isSplitChipTruncatable(this.chip)}
           .state=${this.state}
           .extensionApi=${this.extensionApi}
           .chip=${this.chip}
@@ -66,6 +75,7 @@ export class JjCommitRowSplitChip extends LitElement {
     }
     return html`
       <jj-commit-row-chip-internal
+        ?truncatable=${Boolean(this.chip.left.truncateToFit)}
         .state=${this.state}
         .extensionApi=${this.extensionApi}
         .chip=${this.chip.left}
@@ -100,6 +110,11 @@ export class JjCommitRowSplitChip extends LitElement {
 @customElement('jj-commit-row-split-chip-internal')
 class JjCommitRowSplitChipInternal extends LitElement {
   static override styles = css`
+    :host([truncatable]) {
+      display: flex;
+      min-width: 0;
+      max-width: 100%;
+    }
     .wrapper {
       display: flex;
       flex-direction: row;
@@ -107,6 +122,10 @@ class JjCommitRowSplitChipInternal extends LitElement {
       border-style: solid;
       border-radius: 8px;
       overflow: hidden;
+    }
+    :host([truncatable]) .wrapper {
+      min-width: 0;
+      max-width: 100%;
     }
   `;
 
@@ -122,6 +141,7 @@ class JjCommitRowSplitChipInternal extends LitElement {
         style="border-color: ${this.chip.right?.borderColor ?? 'transparent'};"
       >
         <jj-commit-row-chip-content
+          ?truncatable=${Boolean(this.chip.left.truncateToFit)}
           .state=${this.state}
           .extensionApi=${this.extensionApi}
           .chip=${this.chip.left}
@@ -130,6 +150,7 @@ class JjCommitRowSplitChipInternal extends LitElement {
         </jj-commit-row-chip-content>
         ${this.chip.right
           ? html`<jj-commit-row-chip-content
+              ?truncatable=${Boolean(this.chip.right.chip.truncateToFit)}
               .state=${this.state}
               .extensionApi=${this.extensionApi}
               .chip=${this.chip.right.chip}
@@ -145,12 +166,22 @@ class JjCommitRowSplitChipInternal extends LitElement {
 @customElement('jj-commit-row-chip-internal')
 class JjCommitRowChipInternal extends LitElement {
   static override styles = css`
+    :host([truncatable]) {
+      display: flex;
+      min-width: 0;
+      max-width: 100%;
+    }
     .wrapper {
       border-width: 1px;
       border-style: solid;
       border-radius: 8px;
       overflow: hidden;
       padding: 0 2px;
+    }
+    :host([truncatable]) .wrapper {
+      display: flex;
+      min-width: 0;
+      max-width: 100%;
     }
   `;
 
@@ -168,6 +199,7 @@ class JjCommitRowChipInternal extends LitElement {
       "
     >
       <jj-commit-row-chip-content
+        ?truncatable=${Boolean(this.chip.truncateToFit)}
         .state=${this.state}
         .extensionApi=${this.extensionApi}
         .isHovered=${this.isHovered}
@@ -189,6 +221,22 @@ class JjCommitRowChipInternal extends LitElement {
 @customElement('jj-commit-row-chip-content')
 class JjCommitRowChipContent extends LitElement {
   static override styles = css`
+    :host(:not([truncatable])) {
+      flex-shrink: 0;
+    }
+    :host([truncatable]) {
+      display: flex;
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+    }
+    :host([truncatable]) > a,
+    :host([truncatable]) > span {
+      display: flex;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+    }
     .chip {
       display: flex;
       justify-content: center;
@@ -202,6 +250,21 @@ class JjCommitRowChipContent extends LitElement {
 
       /** Don't allow selecting text in the chip. */
       user-select: none;
+    }
+    :host([truncatable]) .chip {
+      justify-content: flex-start;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+    }
+    .chip-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    :host([truncatable]) jj-codicon {
+      flex-shrink: 0;
     }
     .chip[underlineOnHover]:hover {
       text-decoration: underline;
@@ -342,7 +405,9 @@ class JjCommitRowChipContent extends LitElement {
     "
     >
       ${this.renderCodicon(this.chip.codiconBefore, this.chip.color.foreground)}
-      ${this.getDisplayText()}
+      ${this.chip.truncateToFit
+        ? html`<span class="chip-text">${this.getDisplayText()}</span>`
+        : this.getDisplayText()}
       ${this.renderCodicon(this.chip.codiconAfter, this.chip.color.foreground)}
     </span>`;
   }

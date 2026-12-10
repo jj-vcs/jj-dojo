@@ -21,7 +21,7 @@ import type {ExtensionShape} from '../api/extension_shape';
 import type {CommitGraphState, CommitNode} from '../api/types';
 import {JjDragAndDropAllTargetsSubscriber} from './drag_and_drop_subscriber';
 
-import './commit_row_chip';
+import {isSplitChipTruncatable} from './commit_row_chip';
 import './commit_row_draggable_chip';
 
 @customElement('jj-commit-row-chip-group')
@@ -29,11 +29,15 @@ class JjCommitRowChipGroup extends JjDragAndDropAllTargetsSubscriber {
   @property({attribute: false}) extensionApi!: ExtensionShape;
   @property({attribute: false}) state!: CommitGraphState;
   @property({attribute: false}) node!: CommitNode;
+  @property({attribute: false}) hasTitleContent = false;
 
   static override styles = css`
     :host {
       display: flex;
       gap: 3px;
+    }
+    :host([hasTruncatableChip]) {
+      display: contents;
     }
   `;
 
@@ -42,6 +46,8 @@ class JjCommitRowChipGroup extends JjDragAndDropAllTargetsSubscriber {
     ${this.node.chips.map(
       (chip) =>
         html`<jj-commit-row-draggable-split-chip
+          ?truncatable=${isSplitChipTruncatable(chip)}
+          ?hasTitleContent=${this.hasTitleContent}
           .state=${this.state}
           .extensionApi=${this.extensionApi}
           .node=${this.node}

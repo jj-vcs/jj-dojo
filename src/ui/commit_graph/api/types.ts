@@ -362,6 +362,12 @@ export interface Chip {
   readonly codiconAfter?: string;
   /** The minimum width of the chip. */
   readonly minWidth?: number;
+  /**
+   * If true, truncates the chip's text with a trailing ellipsis when row space
+   * is tight (shrinking before commit title text down to a responsive floor)
+   * and expands back to its full width on hover.
+   */
+  readonly truncateToFit?: boolean;
 }
 
 /**
