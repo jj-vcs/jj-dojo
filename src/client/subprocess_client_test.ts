@@ -20,7 +20,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {FileId, ModificationType} from '../api/api';
-import {SubprocessClient} from './subprocess_client';
+import {
+  SubprocessClient,
+  TEST_ONLY as SUBPROCESS_CLIENT_TEST_ONLY,
+} from './subprocess_client';
 import {newRepo} from '../testing/new_repo';
 import {Merge} from '../utils/merge';
 import {TEST_ONLY} from './subprocess_util';
@@ -624,6 +627,164 @@ describe('SubprocessClient', () => {
     expect(mergeCommit.isWorkingCopyParentCommit).toBeFalse();
     expect(alphaCommit.childIds).toEqual([mergeCommit.id]);
     expect(betaCommit.childIds).toEqual([mergeCommit.id]);
+    expect(rootCommit.indirectParentIds).toEqual([]);
+    expect(rootCommit.hasElidedParent).toBeFalse();
+    expect(mergeCommit.indirectParentIds).toEqual([]);
+    expect(mergeCommit.hasElidedParent).toBeFalse();
+  });
+
+  it('resolves indirect parent edges and terminal elided parents across omitted revisions', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'A');
+    const aId = await getWcChangeId();
+    await jj('new', '-m', 'B');
+    await jj('new', '-m', 'C');
+    await jj('new', '-m', 'D');
+    const dId = await getWcChangeId();
+    await jj('new', aId, '-m', 'wc');
+    const wcId = await getWcChangeId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `${aId} | ${dId} | ${wcId}`,
+    );
+
+    const state = await client.getWorkspaceState();
+    const byDesc = (desc: string) =>
+      state.commits.find((c) => c.description.trim() === desc)!;
+    const commitA = byDesc('A');
+    const commitD = byDesc('D');
+    const commitWc = byDesc('wc');
+
+    expect(state.commits.length).toBe(3);
+    expect(commitA.indirectParentIds).toEqual([]);
+    expect(commitA.hasElidedParent).toBeTrue();
+    expect(commitD.indirectParentIds).toEqual([commitA.id]);
+    expect(commitD.hasElidedParent).toBeFalse();
+    expect(commitWc.indirectParentIds).toEqual([]);
+    expect(commitWc.hasElidedParent).toBeFalse();
+  });
+
+  it('reduces chained and redundant indirect parent edges to maximal visible ancestors', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'A');
+    const aId = await getWcChangeId();
+    await jj('new', '-m', 'B');
+    await jj('new', '-m', 'C');
+    const cId = await getWcChangeId();
+    await jj('new', '-m', 'D');
+    const dId = await getWcChangeId();
+    await jj('new', '-m', 'E');
+    const eId = await getWcChangeId();
+    await jj('new', aId, '-m', 'side-omitted');
+    const sideOmittedId = await getWcChangeId();
+    await jj('new', cId, '-m', 'direct-child');
+    const directChildId = await getWcChangeId();
+    await jj('new', directChildId, sideOmittedId, '-m', 'redundant-merge');
+    const redundantMergeId = await getWcChangeId();
+    await jj('new', 'root()', '-m', 'unbridged-omitted');
+    const unbridgedOmittedId = await getWcChangeId();
+    await jj('new', dId, unbridgedOmittedId, '-m', 'mixed-merge');
+    const mixedMergeId = await getWcChangeId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      [aId, cId, eId, directChildId, redundantMergeId, mixedMergeId].join(
+        ' | ',
+      ),
+    );
+
+    const state = await client.getWorkspaceState();
+    const byDesc = (desc: string) =>
+      state.commits.find((c) => c.description.trim() === desc)!;
+    const commitA = byDesc('A');
+    const commitC = byDesc('C');
+    const commitE = byDesc('E');
+    const redundantMerge = byDesc('redundant-merge');
+    const mixedMerge = byDesc('mixed-merge');
+
+    // Chained gap A -> (B) -> C -> (D) -> E only reports immediate visible ancestor C.
+    expect(commitC.indirectParentIds).toEqual([commitA.id]);
+    expect(commitE.indirectParentIds).toEqual([commitC.id]);
+    expect(commitE.hasElidedParent).toBeFalse();
+
+    // Redundant indirect path to A through side-omitted is shadowed by direct-child -> C -> A.
+    expect(redundantMerge.indirectParentIds).toEqual([]);
+    expect(redundantMerge.hasElidedParent).toBeFalse();
+
+    // Merge with one bridged missing parent (D -> C) and one unbridged missing parent keeps both signals.
+    expect(mixedMerge.indirectParentIds).toEqual([commitC.id]);
+    expect(mixedMerge.hasElidedParent).toBeTrue();
+  });
+
+  it('resolves multiple incomparable indirect ancestors across chunked queries', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'branch-1');
+    const b1Id = await getWcChangeId();
+    await jj('new', '-m', 'omitted-1');
+    const o1Id = await getWcChangeId();
+    await jj('new', 'root()', '-m', 'branch-2');
+    const b2Id = await getWcChangeId();
+    await jj('new', '-m', 'omitted-2');
+    const o2Id = await getWcChangeId();
+    await jj('new', o1Id, o2Id, '-m', 'omitted-merge');
+    await jj('new', '-m', 'tip');
+    const tipId = await getWcChangeId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `${b1Id} | ${b2Id} | ${tipId}`,
+    );
+
+    SUBPROCESS_CLIENT_TEST_ONLY.setElidedQueryBudgetsForTest(1, 1);
+    try {
+      const state = await client.getWorkspaceState();
+      const byDesc = (desc: string) =>
+        state.commits.find((c) => c.description.trim() === desc)!;
+      const b1 = byDesc('branch-1');
+      const b2 = byDesc('branch-2');
+      const tip = byDesc('tip');
+
+      expect(b1.hasElidedParent).toBeTrue();
+      expect(b2.hasElidedParent).toBeTrue();
+      expect(tip.hasElidedParent).toBeFalse();
+      expect(tip.indirectParentIds!.map((id) => id.hex)).toEqual(
+        jasmine.arrayWithExactContents([b1.id.hex, b2.id.hex]),
+      );
+    } finally {
+      SUBPROCESS_CLIENT_TEST_ONLY.resetElidedQueryBudgetsForTest();
+    }
+  });
+
+  it('handles revsets.log excluding the working copy or matching none()', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'base');
+    const baseId = await getWcChangeId();
+    await jj('new', '-m', 'wc');
+
+    await jj('config', 'set', '--repo', 'revsets.log', baseId);
+    const withoutWc = await client.getWorkspaceState();
+    expect(withoutWc.commits.length).toBe(1);
+    expect(withoutWc.commits[0].active).toBeFalse();
+    expect(withoutWc.commits[0].hasElidedParent).toBeTrue();
+    expect(withoutWc.commits[0].indirectParentIds).toEqual([]);
+
+    await jj('config', 'set', '--repo', 'revsets.log', 'none()');
+    const empty = await client.getWorkspaceState();
+    expect(empty.commits).toEqual([]);
   });
 });
 
