@@ -145,6 +145,7 @@ export enum TopBarButtonStyle {
   ICON_AND_LABEL = 'icon and label',
   LABEL_ONLY = 'label only',
   ICON_ONLY = 'icon only',
+  LEGACY = 'legacy',
 }
 
 /**
@@ -217,7 +218,7 @@ export interface CommitGraphOptions {
   /** Style for rendering the top bar buttons. Defaults to ICON_AND_LABEL when buttons provide icons, otherwise LABEL_ONLY. */
   readonly topBarButtonStyle?: TopBarButtonStyle;
 
-  /** Whether to render a subtle curved border around top bar buttons. Defaults to false. */
+  /** Whether to render a subtle curved border around top bar buttons. Ignored in LEGACY style. Defaults to false. */
   readonly topBarButtonBorder?: boolean;
 }
 

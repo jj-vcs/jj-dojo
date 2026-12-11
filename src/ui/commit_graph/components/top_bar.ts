@@ -99,6 +99,18 @@ class JjTopBar extends JjDragAndDropAllTargetsSubscriber {
       --bar-gap: 6px;
       padding: 4px 6px;
     }
+    .top-bar[data-style='legacy'] {
+      border-bottom: none;
+      flex-wrap: nowrap;
+      align-items: stretch;
+      gap: 5px;
+      padding: 5px;
+      min-height: ${TOP_BAR_HEIGHT}px;
+    }
+    .top-bar[data-style='legacy'] vscode-button[isOnlyElement],
+    .top-bar[data-style='legacy'] vscode-button-group[isOnlyElement] {
+      width: calc(100% - 5px);
+    }
     .top-bar[data-bordered] {
       --item-radius: 6px;
       --btn-radius: calc(var(--item-radius) - 1px);
@@ -372,7 +384,9 @@ class JjTopBar extends JjDragAndDropAllTargetsSubscriber {
       (this.state.topBarButtons.some((button) => button.left.icon !== undefined)
         ? TopBarButtonStyle.ICON_AND_LABEL
         : TopBarButtonStyle.LABEL_ONLY);
-    const showBorder = this.state.options.topBarButtonBorder === true;
+    const isLegacy = style === TopBarButtonStyle.LEGACY;
+    const showBorder = !isLegacy && this.state.options.topBarButtonBorder === true;
+    const isOnlyElement = this.state.topBarButtons.length === 1;
     return html`
       <div
         class=${classMap({'top-bar': true, 'is-hidden': isDragged})}
@@ -382,9 +396,56 @@ class JjTopBar extends JjDragAndDropAllTargetsSubscriber {
         aria-hidden=${ifDefined(isDragged ? 'true' : undefined)}
       >
         ${this.state.topBarButtons.map((button, index) =>
-          this.renderButton(button, index, style),
+          isLegacy
+            ? this.renderLegacyButton(button, isOnlyElement)
+            : this.renderButton(button, index, style),
         )}
       </div>
+    `;
+  }
+
+  private renderLegacyButton(button: TopBarButton, isOnlyElement: boolean) {
+    const {left, right} = button;
+    if (right === undefined) {
+      return html`
+        <vscode-button
+          data-top-bar-action
+          ?isOnlyElement=${isOnlyElement}
+          ?disabled=${left.disabled}
+          title=${ifDefined(left.command.tooltip || undefined)}
+          @click=${(event: MouseEvent) => {
+            this.executeButtonCommand(event, left);
+          }}
+          >${left.command.title}</vscode-button
+        >
+      `;
+    }
+    const chevronLabel = left.command.title
+      ? `More ${left.command.title} options`
+      : 'More options';
+    return html`
+      <vscode-button-group ?isOnlyElement=${isOnlyElement}>
+        <vscode-button
+          data-top-bar-action
+          ?isOnlyElement=${isOnlyElement}
+          ?disabled=${left.disabled}
+          title=${ifDefined(left.command.tooltip || undefined)}
+          @click=${(event: MouseEvent) => {
+            this.executeButtonCommand(event, left);
+          }}
+          >${left.command.title}</vscode-button
+        >
+        <vscode-button
+          data-top-bar-chevron
+          ?disabled=${right.disabled}
+          icon="chevron-down"
+          aria-label=${chevronLabel}
+          title=${chevronLabel}
+          @click=${(event: MouseEvent) => {
+            this.openSplitMenu(event, left, right);
+          }}
+        ></vscode-button>
+      </vscode-button-group>
     `;
   }
 
@@ -485,6 +546,9 @@ class JjTopBar extends JjDragAndDropAllTargetsSubscriber {
     left: TopBarButton['left'],
   ) {
     event.stopPropagation();
+    if (left.disabled) {
+      return;
+    }
     void this.extensionApi.$executeCommand(
       this.state.repoName,
       left.command.command,
@@ -498,7 +562,7 @@ class JjTopBar extends JjDragAndDropAllTargetsSubscriber {
     right: NonNullable<TopBarButton['right']>,
   ) {
     event.stopPropagation();
-    if (!(event.currentTarget instanceof HTMLElement)) {
+    if (right.disabled || !(event.currentTarget instanceof HTMLElement)) {
       return;
     }
     const target = event.currentTarget.getBoundingClientRect();
