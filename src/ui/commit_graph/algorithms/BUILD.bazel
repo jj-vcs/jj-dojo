@@ -26,6 +26,7 @@ ts_library(
         "//src/ui/commit_graph/api",
     ],
     visibility = [
+        "//src:__pkg__",
         "//src/ui/commit_graph:__subpackages__",
     ],
 )
