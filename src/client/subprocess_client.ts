@@ -259,8 +259,6 @@ async function snapshotWithoutIntegrating(
       'op',
       'log',
       '-n=1',
-      // TODO: --no-graph drops jj's elided edges. Our commit graph also
-      // don't support rendering elided edges. This will need to be fixed.
       '--no-graph',
       '-T=id',
     ],
@@ -383,10 +381,17 @@ async function getCommits(
     wcCommit.workingCopies = [workingCopy];
   }
 
+  const elidedParentsMap = await resolveElidedParents(
+    workspaceRoot,
+    op,
+    rawCommits,
+  );
+
   const commits = rawCommits.map((rawCommit) =>
     rawCommitToApiCommit(
       childrenMap,
       wcParentCommitIds,
+      elidedParentsMap,
       displayIdLength,
       rawCommit,
     ),
@@ -401,13 +406,268 @@ async function getCommits(
   return {commits, conflictedFiles};
 }
 
+// Budgets keep each follow-up `jj log` invocation safely below Windows'
+// 32,767-char CreateProcessW command-line limit (and Linux's 128 KiB per-arg
+// limit) while also bounding per-call stdout well under maxBuffer.
+const DEFAULT_MAX_VISIBLE_REVSET_CHARS = 8_000;
+const DEFAULT_MAX_DANGLING_ARG_CHARS = 16_000;
+
+let maxVisibleRevsetChars = DEFAULT_MAX_VISIBLE_REVSET_CHARS;
+let maxDanglingArgChars = DEFAULT_MAX_DANGLING_ARG_CHARS;
+
+function setElidedQueryBudgetsForTest(
+  visibleChars: number,
+  danglingArgChars: number,
+): void {
+  maxVisibleRevsetChars = visibleChars;
+  maxDanglingArgChars = danglingArgChars;
+}
+
+function resetElidedQueryBudgetsForTest(): void {
+  maxVisibleRevsetChars = DEFAULT_MAX_VISIBLE_REVSET_CHARS;
+  maxDanglingArgChars = DEFAULT_MAX_DANGLING_ARG_CHARS;
+}
+
+export const TEST_ONLY = {
+  setElidedQueryBudgetsForTest,
+  resetElidedQueryBudgetsForTest,
+};
+
+function chunkByBudget(
+  items: readonly string[],
+  itemCost: (item: string, indexInChunk: number) => number,
+  maxBudget: number,
+): string[][] {
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let currentCost = 0;
+  for (const item of items) {
+    const cost = itemCost(item, current.length);
+    if (current.length > 0 && currentCost + cost > maxBudget) {
+      chunks.push(current);
+      current = [item];
+      currentCost = itemCost(item, 0);
+    } else {
+      current.push(item);
+      currentCost += cost;
+    }
+  }
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+interface ElidedParentInfo {
+  readonly indirectParentIds: readonly CommitId[];
+  readonly hasElidedParent: boolean;
+}
+
+interface RawDanglingAncestorRow {
+  id: string;
+  containedIndices: number[];
+}
+
+function formatContainedInExpr(id: string, index: number): string {
+  return `if(self.contained_in("::${id}"),"${index}")`;
+}
+
+async function resolveElidedParents(
+  workspaceRoot: string,
+  op: OperationId,
+  rawCommits: readonly RawCommit[],
+): Promise<Map<string, ElidedParentInfo>> {
+  const result = new Map<string, ElidedParentInfo>();
+  const rawById = new Map<string, RawCommit>();
+  for (const commit of rawCommits) {
+    rawById.set(commit.id, commit);
+  }
+
+  const danglingParentSet = new Set<string>();
+  for (const commit of rawCommits) {
+    for (const parentId of commit.parents) {
+      if (!rawById.has(parentId)) {
+        danglingParentSet.add(parentId);
+      }
+    }
+  }
+  const danglingParentIds = [...danglingParentSet];
+  if (danglingParentIds.length === 0) {
+    return result;
+  }
+
+  const ancestorsByDanglingParent = new Map<string, Set<string>>();
+  for (const parentId of danglingParentIds) {
+    ancestorsByDanglingParent.set(parentId, new Set<string>());
+  }
+
+  const visibleChunks = chunkByBudget(
+    rawCommits.map((c) => c.id),
+    (id) => id.length + 1,
+    maxVisibleRevsetChars,
+  );
+  // Count `|`, `,`, and 4 backslash escapes per quoted `formatContainedInExpr`.
+  const danglingChunks = chunkByBudget(
+    danglingParentIds,
+    (id, indexInChunk) =>
+      id.length + 1 + formatContainedInExpr(id, indexInChunk).length + 5,
+    maxDanglingArgChars,
+  );
+
+  for (const danglingChunk of danglingChunks) {
+    const danglingExpr = danglingChunk.join('|');
+    const templateFields: Record<keyof RawDanglingAncestorRow, string> = {
+      id: 'json(commit_id)',
+      containedIndices:
+        '"[" ++ separate(",",' +
+        danglingChunk.map(formatContainedInExpr).join(',') +
+        ') ++ "]"',
+    };
+    const template = `${toJsonObjectTemplate(templateFields)} ++ "\\n"`;
+    for (const visibleChunk of visibleChunks) {
+      const visibleExpr = visibleChunk.join('|');
+      const {stdout} = await subprocess({
+        cwd: workspaceRoot,
+        command: 'jj',
+        args: [
+          '--at-op',
+          op.hex,
+          '--color=never',
+          'log',
+          '--no-graph',
+          '-r',
+          `::(${danglingExpr}) & (${visibleExpr})`,
+          '-T',
+          template,
+        ],
+      });
+      for (const line of stdout.split('\n')) {
+        if (!line.trim()) {
+          continue;
+        }
+        const row: RawDanglingAncestorRow = JSON.parse(line);
+        for (const index of row.containedIndices) {
+          ancestorsByDanglingParent.get(danglingChunk[index])!.add(row.id);
+        }
+      }
+    }
+  }
+
+  // Compute strict visible ancestors in topological order (Kahn's algorithm),
+  // deduplicating edges and skipping parents already covered by a larger
+  // ancestor set so redundant indirect paths are omitted matching `jj log`.
+  const immediateVisibleAncestors = new Map<string, Set<string>>();
+  const dependents = new Map<string, string[]>();
+  const inDegree = new Map<string, number>();
+  for (const commit of rawCommits) {
+    dependents.set(commit.id, []);
+  }
+  for (const commit of rawCommits) {
+    const ancestors = new Set<string>();
+    for (const parentId of commit.parents) {
+      if (rawById.has(parentId)) {
+        ancestors.add(parentId);
+      } else {
+        for (const ancestorId of ancestorsByDanglingParent.get(parentId)!) {
+          ancestors.add(ancestorId);
+        }
+      }
+    }
+    immediateVisibleAncestors.set(commit.id, ancestors);
+    inDegree.set(commit.id, ancestors.size);
+    for (const ancestorId of ancestors) {
+      dependents.get(ancestorId)!.push(commit.id);
+    }
+  }
+
+  const queue: string[] = [];
+  for (const commit of rawCommits) {
+    if (inDegree.get(commit.id) === 0) {
+      queue.push(commit.id);
+    }
+  }
+  const strictAncestorsById = new Map<string, Set<string>>();
+  const byDescendingAncestorCount = (a: string, b: string) =>
+    strictAncestorsById.get(b)!.size - strictAncestorsById.get(a)!.size;
+  for (let head = 0; head < queue.length; head++) {
+    const id = queue[head];
+    const parents = [...immediateVisibleAncestors.get(id)!].sort(
+      byDescendingAncestorCount,
+    );
+    const ancestors = new Set<string>();
+    for (const parentId of parents) {
+      if (ancestors.has(parentId)) {
+        continue;
+      }
+      ancestors.add(parentId);
+      for (const transitive of strictAncestorsById.get(parentId)!) {
+        ancestors.add(transitive);
+      }
+    }
+    strictAncestorsById.set(id, ancestors);
+    for (const dependentId of dependents.get(id)!) {
+      const remaining = inDegree.get(dependentId)! - 1;
+      inDegree.set(dependentId, remaining);
+      if (remaining === 0) {
+        queue.push(dependentId);
+      }
+    }
+  }
+
+  for (const commit of rawCommits) {
+    const directVisibleParents = new Set<string>();
+    const candidateIndirectParents = new Set<string>();
+    let hasElidedParent = false;
+    for (const parentId of commit.parents) {
+      if (rawById.has(parentId)) {
+        directVisibleParents.add(parentId);
+      } else {
+        const visibleAncestors = ancestorsByDanglingParent.get(parentId)!;
+        if (visibleAncestors.size === 0) {
+          hasElidedParent = true;
+        } else {
+          for (const ancestorId of visibleAncestors) {
+            candidateIndirectParents.add(ancestorId);
+          }
+        }
+      }
+    }
+    const shadowed = new Set<string>();
+    const expansionOrder = [
+      ...directVisibleParents,
+      ...candidateIndirectParents,
+    ].sort(byDescendingAncestorCount);
+    for (const id of expansionOrder) {
+      if (shadowed.has(id)) {
+        continue;
+      }
+      for (const ancestorId of strictAncestorsById.get(id)!) {
+        shadowed.add(ancestorId);
+      }
+    }
+    const indirectParentIds: CommitId[] = [];
+    for (const candidateId of candidateIndirectParents) {
+      if (
+        !directVisibleParents.has(candidateId) &&
+        !shadowed.has(candidateId)
+      ) {
+        indirectParentIds.push(new CommitId(candidateId));
+      }
+    }
+    result.set(commit.id, {indirectParentIds, hasElidedParent});
+  }
+  return result;
+}
+
 function rawCommitToApiCommit(
   childrenMap: HashMap<CommitId, CommitId[]>,
   wcParentCommitIds: Set<string>,
+  elidedParentsMap: ReadonlyMap<string, ElidedParentInfo>,
   displayIdLength: number,
   raw: RawCommit,
 ): MutableCommit {
   const commitId = new CommitId(raw.id);
+  const elidedParentInfo = elidedParentsMap.get(raw.id);
   const displayedChangeId = raw.changeId.substring(0, displayIdLength);
   const displayId = raw.hasDiverged
     ? `${displayedChangeId}/${raw.changeOffset}`
@@ -418,6 +678,8 @@ function rawCommitToApiCommit(
     changeId: new ChangeId(raw.changeId),
     parentIds: raw.parents.map((p) => new CommitId(p)),
     childIds: childrenMap.get(commitId) ?? [],
+    indirectParentIds: elidedParentInfo?.indirectParentIds ?? [],
+    hasElidedParent: elidedParentInfo?.hasElidedParent ?? false,
     active: raw.active,
     isWorkingCopyParentCommit: wcParentCommitIds.has(raw.id),
     description: raw.description,

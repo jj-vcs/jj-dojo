@@ -60,6 +60,19 @@ export interface Commit {
   readonly parentIds: readonly CommitId[];
   readonly childIds: readonly CommitId[];
 
+  /**
+   * Maximal ancestors present in `RepoState.commits` that are reachable through
+   * omitted (elided) direct parents, excluding commits already reachable via
+   * another direct or indirect parent in `RepoState.commits`.
+   */
+  readonly indirectParentIds?: readonly CommitId[];
+
+  /**
+   * True iff at least one direct parent is absent from `RepoState.commits` and
+   * has no ancestor in `RepoState.commits`.
+   */
+  readonly hasElidedParent?: boolean;
+
   /** True iff the commit is the working copy commit. */
   readonly active: boolean;
 
