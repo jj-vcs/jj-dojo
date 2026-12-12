@@ -19,6 +19,7 @@ import * as vscode from 'vscode';
 import {Api} from '../api/api';
 import {dispose} from '../utils/dispose';
 import {CommitGraphViewProvider} from './commit_graph_provider/commit_graph_provider';
+import {ExtensionShapeImpl} from './commit_graph_provider/extension_shape_impl';
 import {removeFocusModeConfigCache} from './config/focus_mode_config';
 import {CommitIdFileSystemProvider} from './file_system_providers/commit_id_file_system_provider';
 import {EmptyFileSystemProvider} from './file_system_providers/empty_file_system_provider';
@@ -81,10 +82,12 @@ export class JjUiBase implements vscode.Disposable {
 export class JjUi extends JjUiBase {
   constructor(context: vscode.ExtensionContext, api: Api) {
     super(api);
+    const commitGraph = new ExtensionShapeImpl(this.api);
     this.disposables.push(
+      commitGraph,
       vscode.window.registerWebviewViewProvider(
         CommitGraphViewProvider.viewType,
-        new CommitGraphViewProvider(context.extensionUri),
+        new CommitGraphViewProvider(context.extensionUri, commitGraph),
         {
           webviewOptions: {
             retainContextWhenHidden: true,

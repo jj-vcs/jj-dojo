@@ -29,7 +29,10 @@ import {dispose} from '../../utils/dispose';
 export class CommitGraphViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'jj-dojo.commit-graph';
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly commitGraph: ExtensionShapeImpl,
+  ) {}
 
   public async resolveWebviewView(
     webviewView: vscode.WebviewView,
@@ -58,15 +61,21 @@ export class CommitGraphViewProvider implements vscode.WebviewViewProvider {
       },
     };
     const disposables: vscode.Disposable[] = [];
+    let currentWebviewApi: WebviewShape | undefined;
     const {disposable} = getWebviewApi<ExtensionShape, WebviewShape>(
       channel,
       (webviewApi) => {
-        return new ExtensionShapeImpl(webviewApi);
+        currentWebviewApi = webviewApi;
+        this.commitGraph.setWebviewShape(webviewApi);
+        return this.commitGraph;
       },
     );
     disposables.push(disposable);
     disposables.push(
       webviewView.onDidDispose(() => {
+        if (currentWebviewApi !== undefined) {
+          this.commitGraph.clearWebviewShape(currentWebviewApi);
+        }
         dispose(disposables);
       }),
     );
