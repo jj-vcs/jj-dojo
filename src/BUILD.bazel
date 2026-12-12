@@ -66,5 +66,6 @@ jasmine_test(
         "//:node_modules/vscode-uri",
         "//src/client:subprocess_client",
         "//src/testing",
+        "//src/ui/commit_graph/algorithms",
     ],
 )

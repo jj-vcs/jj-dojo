@@ -71,6 +71,41 @@ export function createCommitGraphState(
   };
 }
 
+const ELIDED_HASH_PREFIX = 'elided:';
+const TERMINAL_ELIDED_HASH = `${ELIDED_HASH_PREFIX}terminal`;
+const ELIDED_REVISIONS_LABEL = '(elided revisions)';
+
+/** Returns true iff `hash` identifies a synthetic elided-revisions node. */
+export function isElidedCommitHash(hash: string): boolean {
+  return hash.startsWith(ELIDED_HASH_PREFIX);
+}
+
+interface ChildEdge {
+  readonly commit: Commit;
+  readonly graphHash: string;
+}
+
+function createElidedGraphCommit(
+  hash: string,
+  childrenHashes: readonly string[],
+  label: string,
+): CommitGraphCommit {
+  return {
+    hash,
+    childrenHashes,
+    shortDescription: label,
+    fullDescription: label,
+    isImmutable: true,
+    isEmpty: true,
+    isElidedRevisions: true,
+    chips: [],
+    displayId: '',
+    highlightedDisplayIdLen: 0,
+    updateTime: 0,
+    isMultiSelected: false,
+  };
+}
+
 function createCommitGraphCommits(
   repoState: RepoState,
   multiSelected: HashSet<CommitId>,
@@ -80,7 +115,7 @@ function createCommitGraphCommits(
     commitsMap.set(commit.id, commit);
   }
 
-  const childrenMap = new HashMap<CommitId, Commit[]>();
+  const childrenMap = new HashMap<CommitId, ChildEdge[]>();
   const seenChildIds = new HashMap<CommitId, Set<string>>();
   for (const commit of repoState.commits) {
     const children = childrenMap.putIfAbsent(commit.id, []);
@@ -92,8 +127,47 @@ function createCommitGraphCommits(
         continue;
       }
       seen.add(child.id.hex);
-      children.push(child);
+      children.push({commit: child, graphHash: child.id.hex});
     }
+  }
+
+  const elidedCommits: CommitGraphCommit[] = [];
+  for (const commit of repoState.commits) {
+    for (const indirectParentId of commit.indirectParentIds ?? []) {
+      const parentChildren = childrenMap.get(indirectParentId);
+      const seen = seenChildIds.get(indirectParentId);
+      if (
+        parentChildren === undefined ||
+        seen === undefined ||
+        seen.has(commit.id.hex)
+      ) {
+        // Ignore indirect ancestors that are absent or already linked.
+        continue;
+      }
+      seen.add(commit.id.hex);
+      const bridgeHash = `${ELIDED_HASH_PREFIX}${indirectParentId.hex}:${commit.id.hex}`;
+      parentChildren.push({commit, graphHash: bridgeHash});
+      elidedCommits.push(
+        createElidedGraphCommit(
+          bridgeHash,
+          [commit.id.hex],
+          ELIDED_REVISIONS_LABEL,
+        ),
+      );
+    }
+  }
+
+  const terminalChildren = repoState.commits
+    .filter((commit) => commit.hasElidedParent)
+    .sort(childrenOrderComparator);
+  if (terminalChildren.length > 0) {
+    elidedCommits.push(
+      createElidedGraphCommit(
+        TERMINAL_ELIDED_HASH,
+        terminalChildren.map((child) => child.id.hex),
+        '',
+      ),
+    );
   }
 
   const commitGraphCommits: CommitGraphCommit[] = [];
@@ -102,10 +176,12 @@ function createCommitGraphCommits(
     if (commit === undefined) {
       throw new Error('Commit not found');
     }
-    const sortedChildren = children.sort(childrenOrderComparator);
+    const sortedChildren = children.sort((a, b) =>
+      childrenOrderComparator(a.commit, b.commit),
+    );
     commitGraphCommits.push({
       hash: commitId.hex,
-      childrenHashes: sortedChildren.map((child) => child.id.hex),
+      childrenHashes: sortedChildren.map((child) => child.graphHash),
       shortDescription: commit.descriptionTitle,
       fullDescription: commit.description,
       isImmutable: commit.isImmutable,
@@ -121,5 +197,6 @@ function createCommitGraphCommits(
       isMultiSelected: multiSelected.has(commitId),
     });
   }
+  commitGraphCommits.push(...elidedCommits);
   return commitGraphCommits;
 }
