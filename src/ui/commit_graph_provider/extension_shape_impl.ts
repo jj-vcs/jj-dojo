@@ -25,7 +25,7 @@ import {WebviewShape} from '../commit_graph/api/webview_shape';
 import {CommitOrderManager} from './commit_order_manager';
 import {MultiSelectManager} from './multi_select_manager';
 import {SelectedCommitManager} from './selected_commit_manager';
-import {createCommitGraphState} from './state_converter';
+import {createCommitGraphState, isElidedCommitHash} from './state_converter';
 
 /**
  * Implementation of the ExtensionShape that the webview can use to call the
@@ -167,9 +167,9 @@ export class ExtensionShapeImpl implements ExtensionShape, vscode.Disposable {
       order.wcCommitIndex < order.topToBottomOrder.length
         ? order.topToBottomOrder[order.wcCommitIndex]
         : undefined;
-    const topToBottomOrder = order.topToBottomOrder.map(
-      (hash) => new CommitId(hash),
-    );
+    const topToBottomOrder = order.topToBottomOrder
+      .filter((hash) => !isElidedCommitHash(hash))
+      .map((hash) => new CommitId(hash));
     this.multiSelectManager.setOrder(topToBottomOrder);
     if (topToBottomOrder.length > 0) {
       const wcCommitIndex =
@@ -204,7 +204,7 @@ export class ExtensionShapeImpl implements ExtensionShape, vscode.Disposable {
     metaKey: boolean,
     shiftKey: boolean,
   ): Promise<void> {
-    if (this.isDisposed) {
+    if (this.isDisposed || isElidedCommitHash(hash)) {
       return;
     }
     await this.enqueue(async () => {
