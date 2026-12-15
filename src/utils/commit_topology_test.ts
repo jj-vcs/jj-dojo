@@ -257,6 +257,34 @@ describe('calculateAncestors', () => {
     );
   });
 
+  it('ignores elidedParentIds', () => {
+    const elidedGrandparent = fakeCommit({
+      id: new CommitId('elidedGrandparent'),
+      parentIds: [],
+    });
+    const elidedBase = fakeCommit({
+      id: new CommitId('elidedBase'),
+      parentIds: [elidedGrandparent.id],
+    });
+    const missingParent = new CommitId('missingParent');
+    const commit = fakeCommit({
+      id: new CommitId('commit'),
+      parentIds: [missingParent],
+      elidedParentIds: [elidedBase.id],
+    });
+    const commitMap = getCommitIdToCommitMap([
+      elidedGrandparent,
+      elidedBase,
+      commit,
+    ]);
+
+    calculateAncestors(commitMap);
+
+    expect([...commit.ancestors]).toEqual(
+      jasmine.arrayWithExactContents([commit.id, missingParent]),
+    );
+  });
+
   it('handles deep commit histories iteratively without stack overflow', () => {
     const count = 2000;
     const commits: MutableCommit[] = [];
@@ -422,6 +450,32 @@ describe('calculateDescendants', () => {
 
     expect([...parent.descendants]).toEqual(
       jasmine.arrayWithExactContents([parent.id, childAId, grandchildId]),
+    );
+  });
+
+  it('ignores elidedParentIds', () => {
+    const elidedBase = fakeCommit({
+      id: new CommitId('elidedBase'),
+      childIds: [],
+    });
+    const child = fakeCommit({
+      id: new CommitId('child'),
+      childIds: [],
+    });
+    const missingParent = new CommitId('missingParent');
+    const commit = fakeCommit({
+      id: new CommitId('commit'),
+      parentIds: [missingParent],
+      elidedParentIds: [elidedBase.id],
+      childIds: [child.id],
+    });
+    const commitMap = getCommitIdToCommitMap([elidedBase, commit, child]);
+
+    calculateDescendants(commitMap);
+
+    expect([...elidedBase.descendants]).toEqual([elidedBase.id]);
+    expect([...commit.descendants]).toEqual(
+      jasmine.arrayWithExactContents([commit.id, child.id]),
     );
   });
 
