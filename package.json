@@ -53,7 +53,7 @@
     "views": {
       "scm": [
         {
-          "id": "jj-dojo.commit-graph",
+          "id": "jj-commit-graph",
           "name": "JJ Graph",
           "type": "webview",
           "visibility": "visible",
