@@ -133,14 +133,23 @@ export function createCommitNodes(commits: Commit[]): Map<string, CommitNode> {
         ...ROOT_NODE_BASE,
         // When there are multiple roots, create a magic root node that acts as
         // the parent of all roots.
+        childrenHashes: roots.map((root) => root.hash),
         children: roots.map((root) => ({
           node: root,
           lineX: 0,
         })),
+        parents: [],
+        tileGroups: [],
+        multiLineTileGroups: {
+          firstLine: [],
+          intermediateLine: [],
+          lastLine: [],
+        },
+        descendants: new Set<string>(),
       };
     }
 
-    setDescendantsFieldRecursively(nodesMap, root);
+    setDescendantsFieldRecursively(root);
     optimizeChildrenOrder(nodesMap, root);
     fixRedundantLines(nodesMap);
     setYRecursively(root, yIncrementalCounter, new Set<string>());
@@ -237,22 +246,15 @@ function optimizeChildrenOrder(
   }
 }
 
-function setDescendantsFieldRecursively(
-  commitsMap: Map<string, CommitNode>,
-  commit: CommitNode,
-) {
+function setDescendantsFieldRecursively(commit: CommitNode) {
   if (commit.descendants.size !== 0) {
     // The descendants field is already populated.
     return;
   }
   commit.descendants.add(commit.hash);
-  for (const childHash of commit.childrenHashes) {
-    const child = commitsMap.get(childHash);
-    if (child === undefined) {
-      throw new Error('Child commit not found');
-    }
-    setDescendantsFieldRecursively(commitsMap, child);
-    for (const descendant of child.descendants) {
+  for (const child of commit.children) {
+    setDescendantsFieldRecursively(child.node);
+    for (const descendant of child.node.descendants) {
       commit.descendants.add(descendant);
     }
   }
@@ -437,6 +439,14 @@ function setXRecursively(
   node: CommitNode,
   rangeManagers: {vertical: RangeManager; horizontal: RangeManager},
 ) {
+  if (node.isMagicRoot) {
+    for (const child of node.children) {
+      if (child.node.traverseOrder > node.traverseOrder) {
+        setXRecursively(child.node, rangeManagers);
+      }
+    }
+    return;
+  }
   let x = -1;
   while (true) {
     if (x === 10000) {

@@ -26,7 +26,7 @@ import {getFocusModeConfigCache} from '../config/focus_mode_config';
 import {CommitOrderManager} from './commit_order_manager';
 import {MultiSelectManager} from './multi_select_manager';
 import {SelectedCommitManager} from './selected_commit_manager';
-import {StateConverter} from './state_converter';
+import {isElidedCommitHash, StateConverter} from './state_converter';
 
 /**
  * Implementation of the ExtensionShape that the webview can use to call the
@@ -159,11 +159,25 @@ export class ExtensionShapeImpl implements ExtensionShape, vscode.Disposable {
     _repoName: string | undefined,
     order: Order,
   ): Promise<void> {
-    const topToBottomOrder = order.topToBottomOrder.map(
-      (hash) => new CommitId(hash),
-    );
+    const wcHash =
+      order.wcCommitIndex >= 0 &&
+      order.wcCommitIndex < order.topToBottomOrder.length
+        ? order.topToBottomOrder[order.wcCommitIndex]
+        : undefined;
+    const topToBottomOrder = order.topToBottomOrder
+      .filter((hash) => !isElidedCommitHash(hash))
+      .map((hash) => new CommitId(hash));
     this.multiSelectManager.setOrder(topToBottomOrder);
-    this.commitOrderManager.setOrder(topToBottomOrder, order.wcCommitIndex);
+    if (topToBottomOrder.length > 0) {
+      const wcCommitIndex =
+        wcHash === undefined
+          ? -1
+          : topToBottomOrder.findIndex((id) => id.hex === wcHash);
+      this.commitOrderManager.setOrder(
+        topToBottomOrder,
+        wcCommitIndex >= 0 ? wcCommitIndex : 0,
+      );
+    }
   }
 
   async $informContextMenuWillOpen(
@@ -187,6 +201,9 @@ export class ExtensionShapeImpl implements ExtensionShape, vscode.Disposable {
     metaKey: boolean,
     shiftKey: boolean,
   ): Promise<void> {
+    if (isElidedCommitHash(hash)) {
+      return;
+    }
     const commitId = new CommitId(hash);
     this.multiSelectManager.onClick(commitId, metaKey, shiftKey);
 

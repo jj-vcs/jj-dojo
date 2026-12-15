@@ -1330,6 +1330,35 @@ describe('createCommitNodes', () => {
     ]);
   });
 
+  it('handles multiple roots in one component with redundant lines and non-zero y offset', () => {
+    // Disjoint set 1 sits below (y = 0, 1); disjoint set 0 sits above (y >= 2)
+    // and has two roots (`r1` and `r2`) plus a redundant edge (`r1 -> b -> m`
+    // and `r1 -> m`).
+    const commits = [
+      newCommit('r1', ['b', 'm']),
+      newCommit('b', ['m']),
+      newCommit('m', []),
+      newCommit('r2', ['m']),
+      newCommit('otherA', ['otherB']),
+      newCommit('otherB', []),
+    ];
+    const nodesMap = createCommitNodes(commits);
+    // `setDescendantsFieldRecursively` must traverse through the magic root so
+    // `fixRedundantLines` moves `m` ahead of `b` under `r1`.
+    expect(nodesMap.get('r1')!.descendants).toEqual(new Set(['r1', 'b', 'm']));
+    expect(childrenOf(nodesMap, 'r1')).toEqual(['m', 'b']);
+    // Primary spine stays in column 0 while `b` and secondary root `r2` take side rails.
+    expect(nodesMap.get('r1')!.x).toBe(0);
+    expect(nodesMap.get('m')!.x).toBe(0);
+    expect(nodesMap.get('b')!.x).toBeGreaterThan(0);
+    expect(nodesMap.get('r2')!.x).toBeGreaterThan(0);
+    // Verify coordinates of all nodes in the second component are placed above the first.
+    expect(nodesMap.get('otherA')!.y).toBe(0);
+    expect(nodesMap.get('otherB')!.y).toBe(1);
+    expect(nodesMap.get('r2')!.y).toBeGreaterThan(1);
+    expect(nodesMap.get('r1')!.y).toBeGreaterThan(1);
+  });
+
   it('Redundant lines complicated case', () => {
     // This test case fails when fixRedundantLines is called before
     // optimizeChildrenOrder. fixRedundantLines is essential to the correctness of the graph.

@@ -209,6 +209,7 @@ interface RawCommit {
   conflictedFiles: RawConflictedFile[];
   parents: string[];
   elidedParents: string[];
+  hasElidedParent: boolean;
   active: boolean;
   createdTime: string;
   updateTime: string;
@@ -319,6 +320,18 @@ async function getCommits(
     //      transitive edges already reachable via another visible/elided parent).
     //    - `~ (commit_id(X)-)`: excludes direct visible parents.
     elidedParents: `if(parents.all(|p| p.contained_in(${logRevsetExpr})), "[]", json(revset("heads(::(" ++ ${commitParentsRevsetExpr} ++ ") & (" ++ ${logRevsetExpr} ++ ")) ~ (" ++ ${commitParentsRevsetExpr} ++ ")").map(|c| c.commit_id())))`,
+    // Checks each direct parent `p` to see if it is hidden (`!p.contained_in`)
+    // and has no visible ancestor in `revsets.log` (so the graph renders a
+    // trailing `~`). Short-circuits for visible parents.
+    //
+    // Trade-off: checking per direct parent keeps this in a single `jj log`
+    // call, so a hidden merge `H(O -> visible A, U -> hidden root)` under `M`
+    // evaluates to `false`:
+    //   M -> H (hidden) -> O -> A (visible)
+    //                   -> U -> root (hidden, missed because `::H` hits `A`)
+    // Detecting that case would require walking hidden merge frontiers with
+    // extra `jj log` subprocesses on every refresh.
+    hasElidedParent: `json(parents.any(|p| !p.contained_in(${logRevsetExpr}) && revset("::commit_id(" ++ p.commit_id() ++ ") & (" ++ ${logRevsetExpr} ++ ")").len() == 0))`,
     active: 'json(current_working_copy)',
     createdTime: 'json(author.timestamp().format("%s"))',
     updateTime: 'json(committer.timestamp().format("%s"))',
@@ -429,6 +442,7 @@ function rawCommitToApiCommit(
     changeId: new ChangeId(raw.changeId),
     parentIds: raw.parents.map((p) => new CommitId(p)),
     elidedParentIds: raw.elidedParents.map((p) => new CommitId(p)),
+    hasElidedParent: raw.hasElidedParent,
     childIds: childrenMap.get(commitId) ?? [],
     active: raw.active,
     isWorkingCopyParentCommit: wcParentCommitIds.has(raw.id),

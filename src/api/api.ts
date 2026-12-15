@@ -67,6 +67,29 @@ export interface Commit {
    */
   readonly elidedParentIds: readonly CommitId[];
 
+  /**
+   * True iff this commit has a hidden direct parent with no ancestor in
+   * `RepoState.commits`, so the graph should render a trailing `~` beneath it
+   * (unlike `elidedParentIds`, which bridge to a visible ancestor via
+   * `~ (elided revisions)`).
+   *
+   * Example (only `A` and `M` are in `RepoState.commits`; `O`, `U`, `root` are
+   * hidden):
+   * ```
+   *   @  M             elidedParentIds: [A], hasElidedParent: true
+   *   ├─╮
+   *   ○ │ O (hidden)   <- reaches visible `A` (bridged)
+   *   │ ○ U (hidden)   <- reaches no visible commit (trailing `~`)
+   *   ◆ │ A            elidedParentIds: [],  hasElidedParent: true
+   *   ├─╯
+   *   ◆ root (hidden)
+   * ```
+   *
+   * Note: Only direct parents are checked, so a hidden merge `H(O, U)` under
+   * `M` reports `false` because `H` reaches `A`.
+   */
+  readonly hasElidedParent?: boolean;
+
   readonly childIds: readonly CommitId[];
 
   /** True iff the commit is the working copy commit. */
