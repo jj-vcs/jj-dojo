@@ -22,6 +22,7 @@ import {fakeCommit} from './custom_fakes/fake_commit';
 import {FakeDisposable} from './custom_fakes/fake_disposable';
 import {FakeEventEmitter} from './custom_fakes/fake_event_emitter';
 import {FakeExtensions} from './custom_fakes/fake_extensions';
+import {FakeFileSystemWatcher} from './custom_fakes/fake_file_system_watcher';
 import {FakeLanguages} from './custom_fakes/fake_languages';
 import {FakeLogOutputChannel} from './custom_fakes/fake_log_output_channel';
 import {FakePosition} from './custom_fakes/fake_position';
@@ -30,6 +31,7 @@ import {FakeSelection} from './custom_fakes/fake_selection';
 import {FakeTextEdit} from './custom_fakes/fake_text_edit';
 import {FakeThemeColor} from './custom_fakes/fake_theme_color';
 import {FakeWebview} from './custom_fakes/fake_webview';
+import {FakeWebviewView} from './custom_fakes/fake_webview_view';
 import {FakeWindow} from './custom_fakes/fake_window';
 import {FakeWorkspace} from './custom_fakes/fake_workspace';
 import {FakeEnvironmentVariableCollection} from './google_fakes/fake_environment_variable_collection';
@@ -53,6 +55,7 @@ export {
   FakeExtension,
   FakeExtensionContext,
   FakeExtensions,
+  FakeFileSystemWatcher,
   FakeLanguageModelAccessInformation,
   FakeLanguages,
   FakeLogOutputChannel,
@@ -66,6 +69,7 @@ export {
   FakeTextEditor,
   FakeThemeColor,
   FakeWebview,
+  FakeWebviewView,
   FakeWindow,
   FakeWorkspace,
   fakeCommit,

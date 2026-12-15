@@ -64,8 +64,13 @@ jasmine_test(
         ":src",
         "//:node_modules/@types/node",
         "//:node_modules/vscode-uri",
+        "//src/api",
+        "//src/api:api_impl",
         "//src/client:subprocess_client",
+        "//src/logging",
         "//src/testing",
+        "//src/ui/commit_graph/api",
         "//src/utils:merge",
+        "//third_party/vscode:rpc_protocol",
     ],
 )

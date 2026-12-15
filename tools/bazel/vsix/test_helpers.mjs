@@ -194,6 +194,9 @@ export function createMockVscode(workspaceRoot) {
         registeredCommands.push(command);
         return noopDisposable();
       },
+      executeCommand() {
+        return Promise.resolve(undefined);
+      },
     },
   };
 
