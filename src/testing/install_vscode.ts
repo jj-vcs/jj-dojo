@@ -31,6 +31,7 @@ import {
   FakeLogOutputChannel,
   FakePosition,
   FakeRange,
+  FakeScm,
   FakeSelection,
   FakeTextEdit,
   FakeThemeColor,
@@ -91,6 +92,7 @@ export function installVscode() {
     commands: new FakeCommands(),
     window: new FakeWindow(),
     extensions: new FakeExtensions(),
+    scm: new FakeScm(),
   };
   Object.keys(restOfClasses).forEach((key) => {
     vscodeAsRecord[key] = (restOfClasses as Record<string, unknown>)[key];

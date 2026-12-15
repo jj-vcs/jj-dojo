@@ -27,6 +27,11 @@ import {FakeLanguages} from './custom_fakes/fake_languages';
 import {FakeLogOutputChannel} from './custom_fakes/fake_log_output_channel';
 import {FakePosition} from './custom_fakes/fake_position';
 import {FakeRange} from './custom_fakes/fake_range';
+import {
+  FakeScm,
+  FakeSourceControl,
+  FakeSourceControlResourceGroup,
+} from './custom_fakes/fake_scm';
 import {FakeSelection} from './custom_fakes/fake_selection';
 import {FakeTextEdit} from './custom_fakes/fake_text_edit';
 import {FakeThemeColor} from './custom_fakes/fake_theme_color';
@@ -62,8 +67,11 @@ export {
   FakeMemento,
   FakePosition,
   FakeRange,
+  FakeScm,
   FakeSecretStorage,
   FakeSelection,
+  FakeSourceControl,
+  FakeSourceControlResourceGroup,
   FakeTextDocument,
   FakeTextEdit,
   FakeTextEditor,

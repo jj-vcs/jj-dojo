@@ -16,7 +16,8 @@
  */
 
 import * as vscode from 'vscode';
-import {Api} from '../api/api';
+import {Api, Commit} from '../api/api';
+import {logError} from '../logging/logging';
 import {dispose} from '../utils/dispose';
 import {CommitGraphViewProvider} from './commit_graph_provider/commit_graph_provider';
 import {ExtensionShapeImpl} from './commit_graph_provider/extension_shape_impl';
@@ -27,12 +28,19 @@ import {EmptyFileSystemProvider} from './file_system_providers/empty_file_system
 import {FileIdFileSystemProvider} from './file_system_providers/file_id_file_system_provider';
 import {WorkingCopyParentFileSystemProvider} from './file_system_providers/working_copy_parent_file_system_provider';
 import {activateMergeConflict} from './merge_conflict/activate';
+import {WorkingCopy} from './working_copy/working_copy';
 
 /** The JJ UI elements shared between external and internal. */
 export class JjUiBase implements vscode.Disposable {
   protected readonly disposables: vscode.Disposable[] = [];
+  protected readonly sourceControl: vscode.SourceControl;
+  protected readonly workingCopy: WorkingCopy;
+  private isDisposed = false;
 
-  constructor(protected readonly api: Api) {
+  constructor(
+    protected readonly api: Api,
+    onSelectedCommitChanged: vscode.Event<Commit | undefined>,
+  ) {
     this.disposables.push(activateMergeConflict());
 
     const options = {
@@ -45,11 +53,25 @@ export class JjUiBase implements vscode.Disposable {
     const wcParentFsProvider = new WorkingCopyParentFileSystemProvider(
       this.api,
     );
+    this.sourceControl = vscode.scm.createSourceControl(
+      'jj',
+      'JJ',
+      vscode.workspace.workspaceFolders?.[0]?.uri,
+    );
+    this.workingCopy = new WorkingCopy(
+      this.sourceControl,
+      onSelectedCommitChanged,
+    );
     this.disposables.push(
       commitIdFsProvider,
       emptyFsProvider,
       fileIdFsProvider,
       wcParentFsProvider,
+      this.sourceControl,
+      this.workingCopy,
+      this.api.onStateChanged(() => {
+        void this.updateWorkingCopy();
+      }),
       vscode.workspace.registerFileSystemProvider(
         'jj-commits',
         commitIdFsProvider,
@@ -71,19 +93,35 @@ export class JjUiBase implements vscode.Disposable {
         options,
       ),
     );
+    void this.updateWorkingCopy();
   }
 
   dispose() {
+    this.isDisposed = true;
     removeFocusModeConfigCache();
     dispose(this.disposables);
+  }
+
+  private async updateWorkingCopy(): Promise<void> {
+    try {
+      const repoState = await this.api.getRepoState();
+      if (this.isDisposed) {
+        return;
+      }
+      await this.workingCopy.update(repoState);
+    } catch (err: unknown) {
+      if (!this.isDisposed) {
+        logError(err);
+      }
+    }
   }
 }
 
 /** Contains all jj ui elements, including those that are only used externally. */
 export class JjUi extends JjUiBase {
   constructor(context: vscode.ExtensionContext, api: Api) {
-    super(api);
-    const commitGraph = new ExtensionShapeImpl(this.api, new StateConverter());
+    const commitGraph = new ExtensionShapeImpl(api, new StateConverter());
+    super(api, commitGraph.selectedCommitManager.onDidChange);
     this.disposables.push(
       commitGraph,
       vscode.window.registerWebviewViewProvider(
