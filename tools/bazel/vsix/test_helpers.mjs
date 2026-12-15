@@ -198,6 +198,30 @@ export function createMockVscode(workspaceRoot) {
         return Promise.resolve(undefined);
       },
     },
+    scm: {
+      createSourceControl(id, label, rootUri) {
+        return {
+          id,
+          label,
+          rootUri,
+          inputBox: {
+            value: '',
+            placeholder: '',
+            enabled: true,
+            visible: true,
+          },
+          createResourceGroup(groupId, groupLabel) {
+            return {
+              id: groupId,
+              label: groupLabel,
+              resourceStates: [],
+              dispose() {},
+            };
+          },
+          dispose() {},
+        };
+      },
+    },
   };
 
   return {
@@ -214,10 +238,38 @@ export function createMockVscode(workspaceRoot) {
  * never invoke host `jj` binaries from `PATH` during smoke tests.
  */
 function createMockChildProcess() {
-  const getStubStdout = (args) =>
-    Array.isArray(args) && args.includes('op')
-      ? '0000000000000000000000000000000000000000\n'
-      : '';
+  const stubCommitLine = `${JSON.stringify({
+    id: '1111111111111111111111111111111111111111',
+    changeId: 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+    description: '',
+    files: [],
+    conflictedFiles: [],
+    parents: [],
+    elidedParents: [],
+    hasElidedParent: false,
+    active: true,
+    createdTime: '0',
+    updateTime: '0',
+    hasConflict: false,
+    hasDiverged: false,
+    isImmutable: false,
+    shortestChangeId: 'z',
+    bookmarks: [],
+    changeOffset: 0,
+    workingCopies: [],
+  })}\n`;
+  const getStubStdout = (args) => {
+    if (!Array.isArray(args)) {
+      return '';
+    }
+    if (args.includes('op')) {
+      return '0000000000000000000000000000000000000000\n';
+    }
+    if (args.includes('log')) {
+      return stubCommitLine;
+    }
+    return '';
+  };
 
   const execFile = (_command, args, options, callback) => {
     const cb = typeof options === 'function' ? options : callback;
