@@ -56,7 +56,8 @@
           "id": "jj-dojo.commit-graph",
           "name": "JJ Graph",
           "type": "webview",
-          "visibility": "visible"
+          "visibility": "visible",
+          "icon": "$(git-commit)"
         }
       ]
     }
