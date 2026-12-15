@@ -15,73 +15,240 @@
  * limitations under the License.
  */
 
-import {ExtensionShape} from '../commit_graph/api/extension_shape';
+import * as vscode from 'vscode';
+import {Api, Commit, CommitId, RepoState} from '../../api/api';
+import {logAndShowUserError, logError} from '../../logging/logging';
+import {dispose} from '../../utils/dispose';
+import {HashSet} from '../../utils/hashset';
+import {ExtensionShape, Order} from '../commit_graph/api/extension_shape';
 import {WebviewShape} from '../commit_graph/api/webview_shape';
-import {
-  CommitGraphState,
-  RenderMode,
-  WebviewState,
-} from '../commit_graph/api/types';
+import {getFocusModeConfigCache} from '../config/focus_mode_config';
+import {CommitOrderManager} from './commit_order_manager';
+import {MultiSelectManager} from './multi_select_manager';
+import {SelectedCommitManager} from './selected_commit_manager';
+import {StateConverter} from './state_converter';
 
 /**
  * Implementation of the ExtensionShape that the webview can use to call the
  * extension.
- *
- * TODO: The contents of this file should be replaced by the Google internal code:
- * devtools/cider/extensions/jj/ui/smart_graph/extension_shape_impl.ts
  */
-export class ExtensionShapeImpl implements ExtensionShape {
-  constructor(private readonly webviewApi: WebviewShape) {}
+export class ExtensionShapeImpl implements ExtensionShape, vscode.Disposable {
+  private readonly multiSelectManager = new MultiSelectManager<CommitId>();
+  private readonly disposables: vscode.Disposable[] = [];
+  private readonly commitOrderManager = new CommitOrderManager();
+  readonly selectedCommitManager = new SelectedCommitManager<Commit>();
+  private webviewApi?: WebviewShape;
+  private isDisposed = false;
 
-  async $webviewReady() {
-    await this.webviewApi.$setState(createFakeWebviewState());
+  constructor(
+    private readonly api: Api,
+    private readonly stateConverter: StateConverter,
+  ) {
+    this.disposables.push(
+      this.selectedCommitManager,
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (this.shouldSetOptions(event)) {
+          this.refreshState();
+        }
+      }),
+      getFocusModeConfigCache().onDidChangeConfiguration(() => {
+        this.refreshState();
+      }),
+      this.api.onStateChanged(() => {
+        void this.handleStateChanged();
+      }),
+    );
+    if (this.stateConverter.onDidChange) {
+      this.disposables.push(
+        this.stateConverter.onDidChange(() => {
+          this.refreshState();
+        }),
+      );
+    }
+
+    void this.api.getRepoState().then(
+      (repoState) => {
+        if (this.isDisposed) {
+          return;
+        }
+        this.selectedCommitManager.updateCommits(repoState.commits);
+      },
+      (err: unknown) => {
+        if (!this.isDisposed) {
+          logError(err);
+        }
+      },
+    );
   }
 
-  async $executeCommand() {}
+  setWebviewShape(webviewApi: WebviewShape): void {
+    if (this.isDisposed) {
+      return;
+    }
+    this.webviewApi = webviewApi;
+  }
 
-  async $informNewOrder(): Promise<void> {}
+  clearWebviewShape(webviewApi: WebviewShape): void {
+    if (this.webviewApi === webviewApi) {
+      this.webviewApi = undefined;
+    }
+  }
 
-  async $informContextMenuWillOpen(): Promise<void> {}
+  async $webviewReady(): Promise<void> {
+    await this.setState();
+  }
 
-  async $onClick(): Promise<void> {}
+  private refreshState(): void {
+    void this.setState().catch((err: unknown) => {
+      if (!this.isDisposed) {
+        logError(err);
+      }
+    });
+  }
 
-  async $clearMultiSelection(): Promise<void> {}
+  private async handleStateChanged(): Promise<void> {
+    try {
+      const repoState = await this.api.getRepoState();
+      if (this.isDisposed) {
+        return;
+      }
+      this.selectedCommitManager.updateCommits(repoState.commits);
+      await this.setState(repoState);
+    } catch (err: unknown) {
+      if (!this.isDisposed) {
+        logError(err);
+      }
+    }
+  }
 
-  async $dismissCallout(): Promise<void> {}
+  private async setState(repoState?: RepoState) {
+    if (repoState === undefined) {
+      repoState = await this.api.getRepoState();
+    }
+    if (this.isDisposed) {
+      return;
+    }
+    const commitIds = new HashSet<CommitId>(
+      repoState.commits.map((commit) => commit.id),
+    );
+    this.multiSelectManager.evictMissing(commitIds);
+    const webviewApi = this.webviewApi;
+    if (webviewApi === undefined) {
+      return;
+    }
+    const state = this.stateConverter.createCommitGraphState(
+      repoState,
+      this.multiSelectManager.multiSelected,
+    );
+    try {
+      await webviewApi.$setState({
+        states: [state],
+        options: {
+          enableSearch: true,
+        },
+      });
+    } catch (err: unknown) {
+      if (this.isDisposed || this.webviewApi !== webviewApi) {
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async $informNewOrder(
+    _repoName: string | undefined,
+    order: Order,
+  ): Promise<void> {
+    const topToBottomOrder = order.topToBottomOrder.map(
+      (hash) => new CommitId(hash),
+    );
+    this.multiSelectManager.setOrder(topToBottomOrder);
+    this.commitOrderManager.setOrder(topToBottomOrder, order.wcCommitIndex);
+  }
+
+  async $informContextMenuWillOpen(
+    _repoName: string | undefined,
+    _hash?: string,
+  ): Promise<void> {
+    // Not used.
+  }
+
+  async $executeCommand(
+    _repoName: string | undefined,
+    command: string,
+    args?: unknown[],
+  ): Promise<void> {
+    await vscode.commands.executeCommand(command, ...(args ?? []));
+  }
+
+  async $onClick(
+    _repoName: string | undefined,
+    hash: string,
+    metaKey: boolean,
+    shiftKey: boolean,
+  ): Promise<void> {
+    const commitId = new CommitId(hash);
+    this.multiSelectManager.onClick(commitId, metaKey, shiftKey);
+
+    const onlySelected = this.multiSelectManager.getOnlySelected();
+    if (onlySelected) {
+      this.selectedCommitManager.updateSelectedCommit(
+        await getCommit(this.api, onlySelected.hex),
+      );
+    } else {
+      this.selectedCommitManager.updateSelectedCommit(undefined);
+    }
+    await this.setState();
+  }
+
+  async $clearMultiSelection(_repoName: string | undefined): Promise<void> {
+    this.multiSelectManager.multiSelected.clear();
+    this.selectedCommitManager.updateSelectedCommit(undefined);
+    await this.setState();
+  }
+
+  async $dismissCallout(_dismissId: string): Promise<void> {}
+
+  protected shouldSetOptions(event: vscode.ConfigurationChangeEvent): boolean {
+    return (
+      event.affectsConfiguration('jj.graph.showChangeId') ||
+      event.affectsConfiguration('jj.graph.alwaysShowActions') ||
+      event.affectsConfiguration('jj.graph.commitMetadataTextStyle') ||
+      event.affectsConfiguration('jj.graph.renderMode')
+    );
+  }
+
+  dispose(): void {
+    this.isDisposed = true;
+    this.webviewApi = undefined;
+    dispose(this.disposables);
+  }
+
+  getCommitOrderManager(): CommitOrderManager {
+    return this.commitOrderManager;
+  }
+
+  getMultiSelected(): HashSet<CommitId> {
+    return this.multiSelectManager.multiSelected;
+  }
+
+  getSelectedCommit(): Commit | undefined {
+    return this.selectedCommitManager.getSelectedCommit();
+  }
+
+  async openSearchBox(): Promise<void> {
+    await this.webviewApi?.$openSearchBox();
+  }
 }
 
-// TODO - Replace with a real implementation.
-function createFakeWebviewState(): WebviewState {
-  const commitGraphState: CommitGraphState = {
-    repoName: 'jj-dojo',
-    callouts: [],
-    commits: [
-      {
-        hash: 'hash',
-        childrenHashes: [],
-        chips: [],
-        shortDescription: 'Commit Short Description',
-        fullDescription: 'Commit Full Description',
-        active: true,
-        isEmpty: true,
-        displayId: 'displayId',
-        highlightedDisplayIdLen: 8,
-        updateTime: Date.now(),
-        isMultiSelected: false,
-      },
-    ],
-    topBarButtons: [],
-    options: {
-      showChangeId: true,
-      alwaysShowActions: false,
-      showContextMenuIcon: true,
-      renderMode: RenderMode.ONE_LINE,
-    },
-  };
-  return {
-    states: [commitGraphState],
-    options: {
-      enableSearch: false,
-    },
-  };
+/**
+ * Get the commit with the given hash.
+ */
+async function getCommit(api: Api, hash: string): Promise<Commit> {
+  const repoState = await api.getRepoState();
+  const commit = repoState.commits.find((commit) => commit.id.hex === hash);
+  if (commit === undefined) {
+    throw logAndShowUserError(`Commit ${hash} not found.`);
+  }
+  return commit;
 }

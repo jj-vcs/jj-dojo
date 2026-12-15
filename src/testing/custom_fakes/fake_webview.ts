@@ -27,6 +27,12 @@ export class FakeWebview implements vscode.Webview {
   readonly onDidReceiveMessage: vscode.Event<unknown> =
     this.onDidReceiveMessageEmitter.event;
 
+  readonly onDidPostMessageEmitter = new FakeEventEmitter<unknown>();
+  readonly onDidPostMessage: vscode.Event<unknown> =
+    this.onDidPostMessageEmitter.event;
+
+  readonly postedMessages: unknown[] = [];
+
   constructor(options: vscode.WebviewOptions = {localResourceRoots: []}) {
     this.options = options;
   }
@@ -37,7 +43,14 @@ export class FakeWebview implements vscode.Webview {
     );
   }
 
-  async postMessage(_message: unknown): Promise<boolean> {
+  async postMessage(message: unknown): Promise<boolean> {
+    this.postedMessages.push(message);
+    this.onDidPostMessageEmitter.fire(message);
     return true;
+  }
+
+  dispose(): void {
+    this.onDidReceiveMessageEmitter.dispose();
+    this.onDidPostMessageEmitter.dispose();
   }
 }

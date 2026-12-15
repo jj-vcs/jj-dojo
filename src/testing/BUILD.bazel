@@ -28,6 +28,7 @@ ts_library(
         "//src",
         "//src/api",
         "//src/client:subprocess_util",
+        "//src/file_system_watcher",
         "//src/utils:hashset",
         "//third_party/vscode:vscode_enums",
     ],
