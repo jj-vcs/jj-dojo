@@ -15,7 +15,10 @@
  * limitations under the License.
  */
 
-import {getFocusedCommits} from '../algorithms/focus_mode';
+import {
+  countUnfocusedCommits,
+  getFocusedCommits,
+} from '../algorithms/focus_mode';
 import {createCommitNodes} from '../algorithms/preprocess';
 import {css, html} from 'lit';
 import {customElement, property, query, state} from 'lit/decorators';
@@ -78,7 +81,7 @@ export class JjApp extends JjResizeController {
       });
       state.multiSelectionMode =
         sortedNodes.filter((commit) => commit.isMultiSelected).length > 1;
-      state.unfocusedCommits = state.commits.length - commits.length;
+      state.unfocusedCommits = countUnfocusedCommits(state.commits, commits);
       this.states.push({
         state,
         sortedNodes,

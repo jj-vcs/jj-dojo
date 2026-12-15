@@ -69,6 +69,7 @@ jasmine_test(
         "//src/client:subprocess_client",
         "//src/logging",
         "//src/testing",
+        "//src/ui/commit_graph/algorithms",
         "//src/ui/commit_graph/api",
         "//src/utils:merge",
         "//third_party/vscode:rpc_protocol",

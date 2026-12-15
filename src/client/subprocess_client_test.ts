@@ -910,6 +910,72 @@ describe('SubprocessClient', () => {
     expect(baseCommit.elidedParentIds).toEqual([]);
   });
 
+  it('populates hasElidedParent per omitted direct parent and skips hidden merges', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'A');
+    const idA = await getWcCommitId();
+    await jj('new', idA, '-m', 'O');
+    const idO = await getWcCommitId();
+    await jj('new', idA, '-m', 'O2');
+    const idO2 = await getWcCommitId();
+
+    await jj('new', 'root()', '-m', 'U');
+    const idU = await getWcCommitId();
+
+    // Direct merge of a bridged omitted parent (O -> A) and unbridged omitted parent (U).
+    await jj('new', idO, idU, '-m', 'M_bridged_and_unbridged');
+    const idM1 = await getWcCommitId();
+    // Direct merge of two omitted parents that both descend from visible A.
+    await jj('new', idO, idO2, '-m', 'M_both_bridged');
+    const idM2 = await getWcCommitId();
+    // Direct merge of a visible parent (A) and an unbridged omitted parent (U).
+    await jj('new', idA, idU, '-m', 'M_visible_and_unbridged');
+    const idM3 = await getWcCommitId();
+    // Hidden merge H(O, U) beneath a single-parent commit M4: documents the
+    // intentional B1 trade-off (evaluating per direct parent sees A under H).
+    await jj('new', idO, idU, '-m', 'H_hidden_merge');
+    const idH = await getWcCommitId();
+    await jj('new', idH, '-m', 'M_hidden_merge_child');
+    const idM4 = await getWcCommitId();
+
+    const visibleRevset = [idA, idM1, idM2, idM3, idM4]
+      .map((id) => `commit_id(${id})`)
+      .join(' | ');
+    await jj('config', 'set', '--repo', 'revsets.log', visibleRevset);
+
+    const state = await client.getWorkspaceState();
+    const byId = (id: string) => state.commits.find((c) => c.id.hex === id)!;
+
+    expect(byId(idA).elidedParentIds).toEqual([]);
+    expect(byId(idA).hasElidedParent).toBeTrue();
+
+    expect(byId(idM1).elidedParentIds).toEqual([byId(idA).id]);
+    expect(byId(idM1).hasElidedParent).toBeTrue();
+
+    expect(byId(idM2).elidedParentIds).toEqual([byId(idA).id]);
+    expect(byId(idM2).hasElidedParent).toBeFalse();
+
+    expect(byId(idM3).elidedParentIds).toEqual([]);
+    expect(byId(idM3).hasElidedParent).toBeTrue();
+
+    expect(byId(idM4).elidedParentIds).toEqual([byId(idA).id]);
+    expect(byId(idM4).hasElidedParent).toBeFalse();
+
+    // When root() is visible, every omitted parent reaches a visible ancestor.
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `root() | ${visibleRevset}`,
+    );
+    const withRoot = await client.getWorkspaceState();
+    for (const commit of withRoot.commits) {
+      expect(commit.hasElidedParent).toBeFalse();
+    }
+  });
+
   it('marks all parents of a multi-parent merge working copy commit with isWorkingCopyParentCommit', async () => {
     const client = new SubprocessClient(repo.workspaceRoot);
     writeFile('alpha.txt', 'alpha-v1');
@@ -1155,9 +1221,13 @@ describe('SubprocessClient with Remote Repo', () => {
     // E's direct parent is hidden commit D, and its nearest visible ancestor is B.
     expect(commitE.parentIds.map((p) => p.hex)).toEqual([idD]);
     expect(commitE.elidedParentIds).toEqual([commitB.id]);
+    expect(commitE.hasElidedParent).toBeFalse();
+    expect(commitM1.hasElidedParent).toBeFalse();
+    expect(commitM2.hasElidedParent).toBeFalse();
     // B's parent A is hidden and has no visible ancestor (root() is excluded),
     // and B's childIds only contains its direct child M1 (not elided child E).
     expect(commitB.elidedParentIds).toEqual([]);
+    expect(commitB.hasElidedParent).toBeTrue();
     expect(commitB.childIds).toEqual([commitM1.id]);
     // ancestors/descendants ignore elidedParentIds.
     expect(commitE.ancestors.has(commitB.id)).toBeFalse();

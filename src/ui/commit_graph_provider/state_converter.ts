@@ -39,6 +39,41 @@ import {
 } from '../commit_graph/api/types';
 import {childrenOrderComparator} from './children_order_comparator';
 
+const ELIDED_HASH_PREFIX = 'elided:';
+const TERMINAL_ELIDED_HASH = `${ELIDED_HASH_PREFIX}terminal`;
+const ELIDED_REVISIONS_LABEL = '(elided revisions)';
+
+/** Returns true iff `hash` identifies a synthetic elided-revisions node. */
+export function isElidedCommitHash(hash: string): boolean {
+  return hash.startsWith(ELIDED_HASH_PREFIX);
+}
+
+interface ChildEdge {
+  readonly commit: Commit;
+  readonly graphHash: string;
+}
+
+function createElidedGraphCommit(
+  hash: string,
+  childrenHashes: readonly string[],
+  label: string,
+): CommitGraphCommit {
+  return {
+    hash,
+    childrenHashes,
+    shortDescription: label,
+    fullDescription: label,
+    isImmutable: true,
+    isEmpty: true,
+    isElidedRevisions: true,
+    chips: [],
+    displayId: '',
+    highlightedDisplayIdLen: 0,
+    updateTime: 0,
+    isMultiSelected: false,
+  };
+}
+
 /**
  * Base class that converts the jj extension's internal state into data
  * structures that the commit graph component expects.
@@ -74,31 +109,87 @@ export class StateConverter {
       commitsMap.set(commit.id, commit);
     }
 
-    const childrenMap = new HashMap<CommitId, Commit[]>();
-    for (const commit of repoState.commits) {
+    const canonicalCommits = [...commitsMap.values()];
+    const childrenMap = new HashMap<CommitId, ChildEdge[]>();
+    const seenChildIds = new HashMap<CommitId, Set<string>>();
+    const commitsWithVisibleParent = new Set<string>();
+    for (const commit of canonicalCommits) {
       const children = childrenMap.putIfAbsent(commit.id, []);
+      const seen = seenChildIds.putIfAbsent(commit.id, new Set<string>());
       for (const childId of commit.childIds) {
         const child = commitsMap.get(childId);
-        if (child === undefined) {
+        if (child === undefined || seen.has(child.id.hex)) {
           // A submitted commit might have a submitted child that is not in the
           // list of commits. Those should be ignored.
           continue;
         }
-        children.push(child);
+        seen.add(child.id.hex);
+        children.push({commit: child, graphHash: child.id.hex});
+        commitsWithVisibleParent.add(child.id.hex);
       }
     }
 
-    for (const commit of repoState.commits) {
+    const elidedCommits: CommitGraphCommit[] = [];
+    for (const commit of canonicalCommits) {
       for (const elidedParentId of commit.elidedParentIds) {
         const elidedParentChildren = childrenMap.get(elidedParentId);
+        const seen = seenChildIds.get(elidedParentId);
         if (
           elidedParentChildren === undefined ||
-          elidedParentChildren.some((child) => child.id.hex === commit.id.hex)
+          seen === undefined ||
+          seen.has(commit.id.hex)
         ) {
           continue;
         }
-        elidedParentChildren.push(commit);
+        seen.add(commit.id.hex);
+        const bridgeHash = `${ELIDED_HASH_PREFIX}${elidedParentId.hex}:${commit.id.hex}`;
+        elidedParentChildren.push({commit, graphHash: bridgeHash});
+        commitsWithVisibleParent.add(commit.id.hex);
+        elidedCommits.push(
+          createElidedGraphCommit(
+            bridgeHash,
+            [commit.id.hex],
+            ELIDED_REVISIONS_LABEL,
+          ),
+        );
       }
+    }
+
+    // Commits with no visible parent share a single bottom `~` node, while
+    // commits that also have a visible direct or elided parent get a per-commit
+    // `~` stub so they do not pull the shared bottom node into a redundant edge
+    // that shifts the primary spine off column 0.
+    const sharedTerminalChildren: Commit[] = [];
+    const perCommitTerminalChildren: Commit[] = [];
+    for (const commit of canonicalCommits) {
+      if (!commit.hasElidedParent) {
+        continue;
+      }
+      if (commitsWithVisibleParent.has(commit.id.hex)) {
+        perCommitTerminalChildren.push(commit);
+      } else {
+        sharedTerminalChildren.push(commit);
+      }
+    }
+    sharedTerminalChildren.sort(childrenOrderComparator);
+    if (sharedTerminalChildren.length > 0) {
+      elidedCommits.push(
+        createElidedGraphCommit(
+          TERMINAL_ELIDED_HASH,
+          sharedTerminalChildren.map((child) => child.id.hex),
+          '',
+        ),
+      );
+    }
+    perCommitTerminalChildren.sort(childrenOrderComparator);
+    for (const commit of perCommitTerminalChildren) {
+      elidedCommits.push(
+        createElidedGraphCommit(
+          `${TERMINAL_ELIDED_HASH}:${commit.id.hex}`,
+          [commit.id.hex],
+          '',
+        ),
+      );
     }
 
     const commitGraphCommits: CommitGraphCommit[] = [];
@@ -107,7 +198,9 @@ export class StateConverter {
       if (commit === undefined) {
         throw new Error('Commit not found');
       }
-      const sortedChildren = children.sort(childrenOrderComparator);
+      const sortedChildren = children.sort((a, b) =>
+        childrenOrderComparator(a.commit, b.commit),
+      );
       const vscodeContext = this.getVscodeContext(
         commitsMap,
         repoState.commits,
@@ -115,7 +208,7 @@ export class StateConverter {
       );
       commitGraphCommits.push({
         hash: commitId.hex,
-        childrenHashes: sortedChildren.map((child) => child.id.hex),
+        childrenHashes: sortedChildren.map((child) => child.graphHash),
         shortDescription: commit.descriptionTitle,
         fullDescription: commit.tooltip ?? commit.description,
         isImmutable: commit.isImmutable,
@@ -133,6 +226,7 @@ export class StateConverter {
         vscodeContext,
       });
     }
+    commitGraphCommits.push(...elidedCommits);
     return commitGraphCommits;
   }
 

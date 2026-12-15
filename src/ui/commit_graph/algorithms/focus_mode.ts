@@ -76,6 +76,38 @@ export function getFocusedCommits(commits: Commit[]): Commit[] {
 }
 
 /**
+ * Returns the number of real (non-elided) commits hidden by focus mode.
+ */
+export function countUnfocusedCommits(
+  allCommits: readonly Commit[],
+  focusedCommits: readonly Commit[],
+): number {
+  const countRealCommits = (commits: readonly Commit[]) =>
+    commits.filter((commit) => !commit.isElidedRevisions).length;
+  return countRealCommits(allCommits) - countRealCommits(focusedCommits);
+}
+
+function isBridgingElidedNode(
+  commit: Commit,
+  parentsMap: Map<string, Commit[]>,
+): boolean {
+  return (
+    Boolean(commit.isElidedRevisions) &&
+    (parentsMap.get(commit.hash)?.length ?? 0) > 0
+  );
+}
+
+function isTerminalElidedNode(
+  commit: Commit,
+  parentsMap: Map<string, Commit[]>,
+): boolean {
+  return (
+    Boolean(commit.isElidedRevisions) &&
+    (parentsMap.get(commit.hash)?.length ?? 0) === 0
+  );
+}
+
+/**
  * Given a commit, return all commits that are reachable from it in the domain
  * of mutable commits.
  */
@@ -95,7 +127,7 @@ function getReachableCommits(
     }
     isFocused.add(commit.hash);
 
-    if (!commit.isImmutable) {
+    if (!commit.isImmutable || isBridgingElidedNode(commit, parentsMap)) {
       queue.push(commit);
     }
   };
@@ -114,5 +146,17 @@ function getReachableCommits(
       addToQueue(child);
     }
   }
+
+  // Keep terminal elided nodes (e.g. `elided:terminal` or per-commit stubs)
+  // that are direct parents of any focused commit without traversing through
+  // them to unrelated sibling roots.
+  for (const hash of [...isFocused]) {
+    for (const parent of parentsMap.get(hash) || []) {
+      if (isTerminalElidedNode(parent, parentsMap)) {
+        isFocused.add(parent.hash);
+      }
+    }
+  }
+
   return isFocused;
 }
