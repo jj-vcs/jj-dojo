@@ -30,6 +30,7 @@ export function fakeCommit(
     changeId: new ChangeId(''),
     childIds: [],
     parentIds: [],
+    elidedParentIds: [],
     active: false,
     isWorkingCopyParentCommit: false,
     description,

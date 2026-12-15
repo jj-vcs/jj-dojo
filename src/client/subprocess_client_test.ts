@@ -41,7 +41,8 @@ async function getLog(
 }
 
 describe('SubprocessClient', () => {
-  const {jj, repo, writeFile, removeFile, getWcChangeId} = newRepo();
+  const {jj, repo, writeFile, removeFile, getWcChangeId, getWcCommitId} =
+    newRepo();
 
   it('fetches repo state after jj git init', async () => {
     const client = new SubprocessClient(repo.workspaceRoot);
@@ -57,6 +58,7 @@ describe('SubprocessClient', () => {
     expect(rootCommit.id.hex).toBe('0000000000000000000000000000000000000000');
     expect(rootCommit.changeId.hex).toBe('zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz');
     expect(rootCommit.parentIds).toEqual([]);
+    expect(rootCommit.elidedParentIds).toEqual([]);
     expect(rootCommit.active).toBeFalse();
     expect(rootCommit.isWorkingCopyParentCommit).toBeTrue();
     expect(rootCommit.description).toBe('');
@@ -79,6 +81,7 @@ describe('SubprocessClient', () => {
     expect(wcCommit.id.hex).toMatch(/^[0-9a-f]{40}$/);
     expect(wcCommit.changeId.hex).toMatch(/^[0-9a-z]{32}$/);
     expect(wcCommit.parentIds.map((p) => p.hex)).toEqual([rootCommit.id.hex]);
+    expect(wcCommit.elidedParentIds).toEqual([]);
     expect(wcCommit.childIds).toEqual([]);
     expect(wcCommit.active).toBeTrue();
     expect(wcCommit.isWorkingCopyParentCommit).toBeFalse();
@@ -586,14 +589,325 @@ describe('SubprocessClient', () => {
       (c) => c.description.trim() === 'mutable working copy',
     )!;
 
+    const rootCommit = state.commits.find((c) => c.parentIds.length === 0)!;
+
     // Default `jj log` revset (`present(@) | ancestors(immutable_heads().., 2) | present(trunk())`)
     // includes the immutable head parent of mutable commits (`isImmutable: true`)
     // and elides deeper immutable ancestors.
     expect(ancestorCommit).toBeUndefined();
     expect(immutableHeadCommit).toBeDefined();
     expect(immutableHeadCommit.isImmutable).toBeTrue();
+    expect(immutableHeadCommit.elidedParentIds).toEqual([rootCommit.id]);
     expect(mutableWcCommit).toBeDefined();
     expect(mutableWcCommit.isImmutable).toBeFalse();
+    expect(mutableWcCommit.elidedParentIds).toEqual([]);
+  });
+
+  it('excludes transitive elided ancestors in a diamond graph', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'E');
+    const idE = await getWcCommitId();
+    await jj('new', idE, '-m', 'B');
+    const idB = await getWcCommitId();
+    await jj('new', idE, '-m', 'c');
+    const idC = await getWcCommitId();
+    await jj('new', idB, idC, '-m', 'A');
+    const idA = await getWcCommitId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `commit_id(${idA}) | commit_id(${idB}) | commit_id(${idE})`,
+    );
+
+    const state = await client.getWorkspaceState();
+    const commitA = state.commits.find((c) => c.id.hex === idA)!;
+    const commitB = state.commits.find((c) => c.id.hex === idB)!;
+    const commitE = state.commits.find((c) => c.id.hex === idE)!;
+
+    expect(commitA.parentIds.map((p) => p.hex)).toEqual(
+      jasmine.arrayWithExactContents([idB, idC]),
+    );
+    // E is already reachable from A via visible direct parent B.
+    expect(commitA.elidedParentIds).toEqual([]);
+    expect(commitB.elidedParentIds).toEqual([]);
+    expect(commitE.elidedParentIds).toEqual([]);
+  });
+
+  it('populates elidedParentIds for merges with both visible and elided parents', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'B');
+    const idB = await getWcCommitId();
+    await jj('new', idB, '-m', 'F');
+    const idF = await getWcCommitId();
+    await jj('new', idF, '-m', 'c');
+    const idC = await getWcCommitId();
+
+    await jj('new', 'root()', '-m', 'G');
+    const idG = await getWcCommitId();
+    await jj('new', idG, '-m', 'd');
+    const idD = await getWcCommitId();
+
+    // M1 merges visible B with hidden d -> visible G (independent branch).
+    await jj('new', idB, idD, '-m', 'M1');
+    const idM1 = await getWcCommitId();
+    // M2 merges visible B with hidden c -> visible F -> visible B.
+    await jj('new', idB, idC, '-m', 'M2');
+    const idM2 = await getWcCommitId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      [idM1, idM2, idB, idF, idG].map((id) => `commit_id(${id})`).join(' | '),
+    );
+
+    const state = await client.getWorkspaceState();
+    const commitB = state.commits.find((c) => c.id.hex === idB)!;
+    const commitF = state.commits.find((c) => c.id.hex === idF)!;
+    const commitG = state.commits.find((c) => c.id.hex === idG)!;
+    const commitM1 = state.commits.find((c) => c.id.hex === idM1)!;
+    const commitM2 = state.commits.find((c) => c.id.hex === idM2)!;
+
+    expect(commitM1.parentIds.map((p) => p.hex)).toEqual(
+      jasmine.arrayWithExactContents([idB, idD]),
+    );
+    expect(commitM1.elidedParentIds).toEqual([commitG.id]);
+
+    expect(commitM2.parentIds.map((p) => p.hex)).toEqual(
+      jasmine.arrayWithExactContents([idB, idC]),
+    );
+    expect(commitM2.elidedParentIds).toEqual([commitF.id]);
+    expect(commitB.elidedParentIds).toEqual([]);
+    expect(commitF.elidedParentIds).toEqual([]);
+    expect(commitG.elidedParentIds).toEqual([]);
+  });
+
+  it('excludes transitive elided ancestors through another elided parent', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'E');
+    const idE = await getWcCommitId();
+    await jj('new', idE, '-m', 'h1');
+    await jj('new', '-m', 'F');
+    const idF = await getWcCommitId();
+    await jj('new', idF, '-m', 'h2');
+    const idH2 = await getWcCommitId();
+
+    await jj('new', idE, '-m', 'h3');
+    const idH3 = await getWcCommitId();
+    await jj('new', idH2, idH3, '-m', 'A');
+    const idA = await getWcCommitId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `commit_id(${idA}) | commit_id(${idF}) | commit_id(${idE})`,
+    );
+
+    const state = await client.getWorkspaceState();
+    const commitA = state.commits.find((c) => c.id.hex === idA)!;
+    const commitF = state.commits.find((c) => c.id.hex === idF)!;
+    const commitE = state.commits.find((c) => c.id.hex === idE)!;
+
+    // E is reachable from A via elided parent F, so A only elides to F.
+    expect(commitA.elidedParentIds).toEqual([commitF.id]);
+    expect(commitF.elidedParentIds).toEqual([commitE.id]);
+    expect(commitE.elidedParentIds).toEqual([]);
+  });
+
+  it('populates elidedParentIds for a merge with both an elided parent and a bottom missing parent', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'G');
+    const idG = await getWcCommitId();
+    await jj('new', idG, '-m', 'd');
+    const idD = await getWcCommitId();
+
+    await jj('new', 'root()', '-m', 'u');
+    const idU = await getWcCommitId();
+    await jj('new', idD, idU, '-m', 'M');
+    const idM = await getWcCommitId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `commit_id(${idM}) | commit_id(${idG})`,
+    );
+
+    const state = await client.getWorkspaceState();
+    const commitM = state.commits.find((c) => c.id.hex === idM)!;
+    const commitG = state.commits.find((c) => c.id.hex === idG)!;
+
+    expect(commitM.parentIds.map((p) => p.hex)).toEqual(
+      jasmine.arrayWithExactContents([idD, idU]),
+    );
+    expect(commitM.elidedParentIds).toEqual([commitG.id]);
+    expect(commitG.elidedParentIds).toEqual([]);
+  });
+
+  it('does not emit an elided parent when a direct visible parent is also reachable via a hidden parent', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'B');
+    const idB = await getWcCommitId();
+    await jj('new', idB, '-m', 'c');
+    const idC = await getWcCommitId();
+    await jj('new', idB, idC, '-m', 'M');
+    const idM = await getWcCommitId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `commit_id(${idM}) | commit_id(${idB})`,
+    );
+
+    const state = await client.getWorkspaceState();
+    const commitM = state.commits.find((c) => c.id.hex === idM)!;
+    const commitB = state.commits.find((c) => c.id.hex === idB)!;
+
+    expect(commitM.parentIds.map((p) => p.hex)).toEqual(
+      jasmine.arrayWithExactContents([idB, idC]),
+    );
+    expect(commitM.elidedParentIds).toEqual([]);
+    expect(commitB.elidedParentIds).toEqual([]);
+  });
+
+  it('populates elidedParentIds when an unpublished working-copy snapshot is a boundary commit', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'base');
+    const idBase = await getWcCommitId();
+    await jj('new', '-m', 'hidden mid');
+    await jj('new', '-m', 'tip');
+    const tipIdBeforeEdit = await getWcCommitId();
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `present(@) | commit_id(${idBase})`,
+    );
+
+    // Modify the working copy after the last jj command so getWorkspaceState()
+    // creates a new unpublished snapshot commit ID for `@`.
+    writeFile('unpublished.txt', 'unpublished-data');
+
+    const state = await client.getWorkspaceState();
+    const baseCommit = state.commits.find((c) => c.id.hex === idBase)!;
+    const wcCommit = state.commits.find((c) => c.active)!;
+
+    expect(wcCommit.id.hex).not.toBe(tipIdBeforeEdit);
+    expect(wcCommit.files.map((f) => f.path)).toEqual(['unpublished.txt']);
+    expect(wcCommit.elidedParentIds).toEqual([baseCommit.id]);
+    expect(baseCommit.elidedParentIds).toEqual([]);
+  });
+
+  it('populates elidedParentIds when revsets.log includes hidden commits', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'base');
+    const idBase = await getWcCommitId();
+    await jj('new', '-m', 'hidden mid');
+    const idMid = await getWcCommitId();
+    await jj('new', '-m', 'hidden tip');
+    const idTip = await getWcCommitId();
+    await jj('abandon', idMid, idTip);
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `commit_id(${idTip}) | commit_id(${idBase})`,
+    );
+
+    const state = await client.getWorkspaceState();
+    const baseCommit = state.commits.find((c) => c.id.hex === idBase)!;
+    const tipCommit = state.commits.find((c) => c.id.hex === idTip)!;
+
+    expect(tipCommit.parentIds.map((p) => p.hex)).toEqual([idMid]);
+    expect(tipCommit.elidedParentIds).toEqual([baseCommit.id]);
+    expect(baseCommit.elidedParentIds).toEqual([]);
+  });
+
+  it('populates multiple elidedParentIds with multiline and quoted revsets.log', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'A');
+    await jj('bookmark', 'set', 'bm-a');
+    const idA = await getWcCommitId();
+    await jj('new', idA, '-m', 'x');
+    const idX = await getWcCommitId();
+
+    await jj('new', 'root()', '-m', 'B');
+    await jj('bookmark', 'set', 'bm-b');
+    const idB = await getWcCommitId();
+    await jj('new', idB, '-m', 'y');
+    const idY = await getWcCommitId();
+
+    await jj('new', idX, idY, '-m', 'M');
+
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      'present(@) |\nbookmarks(exact:"bm-a") |\nbookmarks(exact:"bm-b")',
+    );
+
+    const state = await client.getWorkspaceState();
+    const commitA = state.commits.find((c) => c.id.hex === idA)!;
+    const commitB = state.commits.find((c) => c.id.hex === idB)!;
+    const commitM = state.commits.find((c) => c.active)!;
+
+    expect(commitM.elidedParentIds).toEqual(
+      jasmine.arrayWithExactContents([commitA.id, commitB.id]),
+    );
+    expect(commitA.elidedParentIds).toEqual([]);
+    expect(commitB.elidedParentIds).toEqual([]);
+  });
+
+  it('populates elidedParentIds for divergent commits', async () => {
+    const client = new SubprocessClient(repo.workspaceRoot);
+
+    await jj('describe', '-m', 'base');
+    const idBase = await getWcCommitId();
+    await jj('new', '-m', 'hidden mid');
+    await jj('new', '-m', 'tip');
+    await jj('describe', '-m', 'divergent version 1');
+    await jj('describe', '-m', 'divergent version 2', '--at-op', '@-');
+
+    const tipChangeId = await getWcChangeId();
+    await jj(
+      'config',
+      'set',
+      '--repo',
+      'revsets.log',
+      `commit_id(${idBase}) | change_id(${tipChangeId})`,
+    );
+
+    const state = await client.getWorkspaceState();
+    const baseCommit = state.commits.find((c) => c.id.hex === idBase)!;
+    const divergentCommits = state.commits.filter((c) => c.hasDiverged);
+
+    expect(divergentCommits.length).toBe(2);
+    for (const commit of divergentCommits) {
+      expect(commit.elidedParentIds).toEqual([baseCommit.id]);
+    }
+    expect(baseCommit.elidedParentIds).toEqual([]);
   });
 
   it('marks all parents of a multi-parent merge working copy commit with isWorkingCopyParentCommit', async () => {
@@ -799,6 +1113,55 @@ describe('SubprocessClient with Remote Repo', () => {
         isConflicted: false,
       },
     ]);
+  });
+
+  it('populates elidedParentIds across elided immutable history and leaves bottom missing parents empty', async () => {
+    await remote.jj('describe', '-m', 'commit A');
+    await remote.jj('new', '-m', 'commit B');
+    const idB = await remote.getWcCommitId();
+    await remote.jj('new', '-m', 'commit C');
+    await remote.jj('new', '-m', 'commit D');
+    const idD = await remote.getWcCommitId();
+    await remote.jj('new', '-m', 'commit E');
+    const idE = await remote.getWcCommitId();
+    await remote.jj('bookmark', 'set', 'main', '-r', idE);
+
+    await local.jj('git', 'fetch');
+    // Moving off local's initial empty `@` on `root()` abandons it, leaving
+    // only the two mutable branches and their immutable bases under default
+    // `builtin_log()`, `trunk()` (`main@origin`), and `immutable_heads()`.
+    await local.jj('new', idB, '-m', 'mutable M1');
+    await local.jj('new', idE, '-m', 'mutable M2');
+
+    const client = new SubprocessClient(local.repo.workspaceRoot);
+    const state = await client.getWorkspaceState();
+    const commitB = state.commits.find((c) => c.id.hex === idB)!;
+    const commitE = state.commits.find((c) => c.id.hex === idE)!;
+    const commitM1 = state.commits.find(
+      (c) => c.description.trim() === 'mutable M1',
+    )!;
+    const commitM2 = state.commits.find(
+      (c) => c.description.trim() === 'mutable M2',
+    )!;
+
+    expect(state.commits.length).toBe(4);
+    expect(state.commits.find((c) => c.parentIds.length === 0)).toBeUndefined();
+    expect(commitB.isImmutable).toBeTrue();
+    expect(commitE.isImmutable).toBeTrue();
+    expect(commitM1.isImmutable).toBeFalse();
+    expect(commitM2.isImmutable).toBeFalse();
+    expect(commitM1.elidedParentIds).toEqual([]);
+    expect(commitM2.elidedParentIds).toEqual([]);
+    // E's direct parent is hidden commit D, and its nearest visible ancestor is B.
+    expect(commitE.parentIds.map((p) => p.hex)).toEqual([idD]);
+    expect(commitE.elidedParentIds).toEqual([commitB.id]);
+    // B's parent A is hidden and has no visible ancestor (root() is excluded),
+    // and B's childIds only contains its direct child M1 (not elided child E).
+    expect(commitB.elidedParentIds).toEqual([]);
+    expect(commitB.childIds).toEqual([commitM1.id]);
+    // ancestors/descendants ignore elidedParentIds.
+    expect(commitE.ancestors.has(commitB.id)).toBeFalse();
+    expect(commitB.descendants.has(commitE.id)).toBeFalse();
   });
 });
 

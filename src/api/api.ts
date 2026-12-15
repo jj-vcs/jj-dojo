@@ -58,6 +58,15 @@ export interface Commit {
   readonly changeId: ChangeId;
 
   readonly parentIds: readonly CommitId[];
+
+  /**
+   * Nearest ancestors present in `RepoState.commits` that are reachable only
+   * through direct parents absent from `RepoState.commits` (excluding direct
+   * parents and ancestors already reachable transitively through another
+   * visible or elided parent).
+   */
+  readonly elidedParentIds: readonly CommitId[];
+
   readonly childIds: readonly CommitId[];
 
   /** True iff the commit is the working copy commit. */
