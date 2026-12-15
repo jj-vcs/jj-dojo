@@ -86,6 +86,12 @@ export interface Commit {
   readonly descriptionTitle: string;
 
   /**
+   * Optional hover tooltip text for the commit. When omitted, UI callers fall
+   * back to `description`.
+   */
+  readonly tooltip?: string;
+
+  /**
    * The files that are modified in this commit.
    */
   readonly files: CommitFile[];
