@@ -208,6 +208,7 @@ interface RawCommit {
   files: RawCommitFile[];
   conflictedFiles: RawConflictedFile[];
   parents: string[];
+  elidedParents: string[];
   active: boolean;
   createdTime: string;
   updateTime: string;
@@ -259,8 +260,6 @@ async function snapshotWithoutIntegrating(
       'op',
       'log',
       '-n=1',
-      // TODO: --no-graph drops jj's elided edges. Our commit graph also
-      // don't support rendering elided edges. This will need to be fixed.
       '--no-graph',
       '-T=id',
     ],
@@ -301,6 +300,8 @@ async function getCommits(
       addedValues: `"[" ++ f.added_values().map(|v| ${fileMetadataTemplate}).join(",") ++ "]"`,
       removedValues: `"[" ++ f.removed_values().map(|v| ${fileMetadataTemplate}).join(",") ++ "]"`,
     };
+  const logRevsetExpr = 'config("revsets.log").as_string()';
+  const commitParentsRevsetExpr = '"commit_id(" ++ commit_id ++ ")-"';
   const templateFields: Record<keyof RawCommit, string> = {
     id: 'json(commit_id)',
     changeId: 'json(change_id)',
@@ -308,6 +309,16 @@ async function getCommits(
     files: `"[" ++ diff.files().map(|f| ${toJsonObjectTemplate(commitFileTemplateFields)}).join(",") ++ "]"`,
     conflictedFiles: `if(current_working_copy, "[" ++ conflicted_files.map(|f| ${toJsonObjectTemplate(conflictedFileTemplateFields)}).join(",") ++ "]", "[]")`,
     parents: 'json(parents.map(|c| c.commit_id()))',
+    // Computes elided (indirect) parent commit IDs matching `jj log` graph edges:
+    // 1. Fast path: if all direct parents are already in `revsets.log`, emit `[]`
+    //    without calling `revset()`.
+    // 2. Otherwise, query `heads(::(commit_id(X)-) & (<revsets.log>)) ~ (commit_id(X)-)`:
+    //    - `::(commit_id(X)-) & (<revsets.log>)`: all visible ancestors of X
+    //      (`commit_id(...)` avoids bookmark/alias name collisions).
+    //    - `heads(...)`: keeps only the nearest visible ancestors (pruning
+    //      transitive edges already reachable via another visible/elided parent).
+    //    - `~ (commit_id(X)-)`: excludes direct visible parents.
+    elidedParents: `if(parents.all(|p| p.contained_in(${logRevsetExpr})), "[]", json(revset("heads(::(" ++ ${commitParentsRevsetExpr} ++ ") & (" ++ ${logRevsetExpr} ++ ")) ~ (" ++ ${commitParentsRevsetExpr} ++ ")").map(|c| c.commit_id())))`,
     active: 'json(current_working_copy)',
     createdTime: 'json(author.timestamp().format("%s"))',
     updateTime: 'json(committer.timestamp().format("%s"))',
@@ -417,6 +428,7 @@ function rawCommitToApiCommit(
     id: commitId,
     changeId: new ChangeId(raw.changeId),
     parentIds: raw.parents.map((p) => new CommitId(p)),
+    elidedParentIds: raw.elidedParents.map((p) => new CommitId(p)),
     childIds: childrenMap.get(commitId) ?? [],
     active: raw.active,
     isWorkingCopyParentCommit: wcParentCommitIds.has(raw.id),
