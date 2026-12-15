@@ -27,7 +27,7 @@ import {ExtensionShapeImpl} from './extension_shape_impl';
 import {dispose} from '../../utils/dispose';
 
 export class CommitGraphViewProvider implements vscode.WebviewViewProvider {
-  public static readonly viewType = 'jj-dojo.commit-graph';
+  public static readonly viewType = 'jj-commit-graph';
 
   constructor(
     private readonly extensionUri: vscode.Uri,

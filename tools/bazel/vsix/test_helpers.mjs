@@ -339,7 +339,7 @@ export async function verifyExtensionActivation(extensionJsPath, tempBaseDir) {
           ),
           `Missing activation log in: ${JSON.stringify(logs)}`,
         );
-        assert.ok(registeredProviders.includes('jj-dojo.commit-graph'));
+        assert.ok(registeredProviders.includes('jj-commit-graph'));
         assert.ok(
           registeredCommands.includes('jj.mergeConflict.acceptAllSides'),
         );
