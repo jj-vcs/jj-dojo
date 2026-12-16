@@ -19,6 +19,7 @@ import * as vscode from 'vscode';
 import {Api, Commit} from '../api/api';
 import {logError} from '../logging/logging';
 import {dispose} from '../utils/dispose';
+import {registerBaseCommands} from './commands/registry';
 import {CommitGraphViewProvider} from './commit_graph_provider/commit_graph_provider';
 import {ExtensionShapeImpl} from './commit_graph_provider/extension_shape_impl';
 import {StateConverter} from './commit_graph_provider/state_converter';
@@ -92,6 +93,7 @@ export class JjUiBase implements vscode.Disposable {
         wcParentFsProvider,
         options,
       ),
+      ...registerBaseCommands(this.api),
     );
     void this.updateWorkingCopy();
   }

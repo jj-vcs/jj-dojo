@@ -40,6 +40,24 @@
           ],
           "default": "codeEditor",
           "description": "When clicking on a file entry in the Source Control view, open it in a code editor or a diff editor."
+        },
+        "jj.includeParentInWorkingCopyDiffs": {
+          "type": [
+            "boolean",
+            "string"
+          ],
+          "enum": [
+            true,
+            false,
+            "auto"
+          ],
+          "default": false,
+          "markdownDescription": "If `true`, diffing files in the working copy includes changes in its parent commit, and the editor gutter reflects changes from the parent commit. If `false`, file diffs and the editor gutter only include changes in the working copy commit. If `auto`, automatically includes the parent commit when the working copy commit has no changes."
+        },
+        "jj.includeWorkingCopyInParentDiffs": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "If `true`, diffing files in the working copy parent includes changes in the working copy. If `false`, shows the diff in the working copy parent only."
         }
       }
     },
@@ -61,9 +79,75 @@
       {
         "command": "jj.mergeConflict.acceptOneSide",
         "title": "Accept one side"
+      },
+      {
+        "command": "jj.openDiffForCommit",
+        "title": "Open Diff",
+        "category": "JJ",
+        "icon": "$(compare-changes)"
+      },
+      {
+        "command": "jj.openDiffForWorkingCopy",
+        "title": "Open Diff for Working Copy",
+        "category": "JJ"
+      },
+      {
+        "command": "jj.openFile",
+        "title": "Open File",
+        "category": "JJ",
+        "icon": "$(go-to-file)"
       }
     ],
-    "menus": {},
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "jj.openDiffForCommit",
+          "when": "false"
+        },
+        {
+          "command": "jj.openDiffForWorkingCopy",
+          "when": "false"
+        },
+        {
+          "command": "jj.openFile",
+          "when": "false"
+        }
+      ],
+      "scm/resourceFolder/context": [
+        {
+          "command": "jj.openDiffForCommit",
+          "when": "scmProvider == jj",
+          "group": "scm1@2"
+        },
+        {
+          "command": "jj.openDiffForCommit",
+          "when": "scmProvider == jj",
+          "group": "inline@1"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "jj.openFile",
+          "when": "scmProvider == jj && config.jj.openFileIn == diffEditor",
+          "group": "scm1@2"
+        },
+        {
+          "command": "jj.openDiffForCommit",
+          "when": "scmProvider == jj && config.jj.openFileIn != diffEditor",
+          "group": "scm1@2"
+        },
+        {
+          "command": "jj.openFile",
+          "when": "scmProvider == jj && config.jj.openFileIn == diffEditor",
+          "group": "inline@1"
+        },
+        {
+          "command": "jj.openDiffForCommit",
+          "when": "scmProvider == jj && config.jj.openFileIn != diffEditor",
+          "group": "inline@1"
+        }
+      ]
+    },
     "views": {
       "scm": [
         {

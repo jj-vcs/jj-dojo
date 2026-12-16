@@ -1,0 +1,72 @@
+/**
+ * @license
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import * as vscode from 'vscode';
+import {Api} from '../../api/api';
+import {logAndShowInternalError} from '../../logging/logging';
+import {ResourceState} from '../working_copy/resource_state';
+import {catchError} from './hooks/catch_error';
+import * as openDiff from './open_diff';
+import * as openFile from './open_file';
+import * as openFileIn from './open_file_in';
+import {VscodeCommandCallback} from './types';
+
+interface BaseCommand {
+  command: string;
+  cb: VscodeCommandCallback;
+}
+
+/**
+ * Registers shared commands used in both upstream `jj-dojo` and Cider.
+ */
+export function registerBaseCommands(api: Api): vscode.Disposable[] {
+  const commands: BaseCommand[] = [
+    {
+      command: 'jj.openDiffForCommit',
+      cb: async (...args) => {
+        await openDiff.diffCommitOrWorkingCopy(api, args);
+      },
+    },
+    {
+      command: 'jj.openDiffForWorkingCopy',
+      cb: async (...args) => {
+        await openDiff.diffWorkingCopy(api, args);
+      },
+    },
+    {
+      command: 'jj.openFile',
+      cb: async (...args) => {
+        await openFile.run(args);
+      },
+    },
+    {
+      command: 'jj.openFileIn',
+      cb: async (...args) => {
+        if (args.length < 1 || !(args[0] instanceof ResourceState)) {
+          throw logAndShowInternalError(
+            'jj.openFileIn must be called with a ResourceState argument.',
+          );
+        }
+        await openFileIn.run(args[0]);
+      },
+    },
+  ];
+
+  return commands.map((command) =>
+    vscode.commands.registerCommand(command.command, catchError(command.cb)),
+  );
+}
