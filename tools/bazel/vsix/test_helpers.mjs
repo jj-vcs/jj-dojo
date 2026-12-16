@@ -344,11 +344,13 @@ export async function verifyExtensionActivation(extensionJsPath, tempBaseDir) {
           registeredCommands.includes('jj.mergeConflict.acceptAllSides'),
         );
 
-        // Wait for LocalFileSystemWatcher's async watcher.subscribe() to settle
-        // before deactivating so any native watcher error surfaces cleanly.
+        // Wait for LocalFileSystemWatcher's async watcher.subscribe() and any
+        // ongoing API state requests to settle before deactivating so any
+        // startup error surfaces cleanly.
         await waitForInfoLog(
           `LocalFileSystemWatcher watching: ${realWorkspaceRoot}`,
         );
+        await extension.TEST_ONLY?.waitForIdle();
       } finally {
         await extension.deactivate();
         for (const subscription of subscriptions.splice(0).reverse()) {

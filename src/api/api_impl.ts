@@ -89,6 +89,13 @@ export class ApiImpl implements Api, vscode.Disposable {
     await this.apiStateManager.refresh();
   }
 
+  /**
+   * Resolves once any in-flight or queued state requests have settled.
+   */
+  waitForIdle(): Promise<void> {
+    return this.apiStateManager.waitForIdle();
+  }
+
   readFileAtCommit(
     commitId: CommitId,
     opId: OperationId | undefined,
