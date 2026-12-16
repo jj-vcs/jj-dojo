@@ -20,6 +20,7 @@ import {FakeCodeLens} from './custom_fakes/fake_code_lens';
 import {FakeCommands} from './custom_fakes/fake_commands';
 import {fakeCommit} from './custom_fakes/fake_commit';
 import {FakeDisposable} from './custom_fakes/fake_disposable';
+import {FakeEnv} from './custom_fakes/fake_env';
 import {FakeEventEmitter} from './custom_fakes/fake_event_emitter';
 import {FakeExtensions} from './custom_fakes/fake_extensions';
 import {FakeFileSystemError} from './custom_fakes/fake_file_system_error';
@@ -56,6 +57,7 @@ export {
   FakeCodeLens,
   FakeCommands,
   FakeDisposable,
+  FakeEnv,
   FakeEnvironmentVariableCollection,
   FakeEventEmitter,
   FakeExtension,

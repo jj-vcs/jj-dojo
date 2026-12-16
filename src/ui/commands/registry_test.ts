@@ -84,6 +84,7 @@ describe('registerBaseCommands', () => {
 
   it('registers and disposes base file/diff commands', () => {
     const commands = fakeVscode().commands.commands;
+    expect(commands.has('jj.copyFilePath')).toBeTrue();
     expect(commands.has('jj.openDiffForCommit')).toBeTrue();
     expect(commands.has('jj.openDiffForWorkingCopy')).toBeTrue();
     expect(commands.has('jj.openDiffsForWorkingCopy')).toBeTrue();
@@ -97,6 +98,7 @@ describe('registerBaseCommands', () => {
     dispose(disposables);
     disposables = [];
 
+    expect(commands.has('jj.copyFilePath')).toBeFalse();
     expect(commands.has('jj.openDiffForCommit')).toBeFalse();
     expect(commands.has('jj.openDiffForWorkingCopy')).toBeFalse();
     expect(commands.has('jj.openDiffsForWorkingCopy')).toBeFalse();

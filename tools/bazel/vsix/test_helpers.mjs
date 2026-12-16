@@ -158,6 +158,9 @@ export function createMockVscode(workspaceRoot) {
         registeredProviders.push(viewType);
         return noopDisposable();
       },
+      registerFileDecorationProvider() {
+        return noopDisposable();
+      },
       showErrorMessage(msg) {
         logs.push(['USER_ERROR', String(msg)]);
         return Promise.resolve(undefined);

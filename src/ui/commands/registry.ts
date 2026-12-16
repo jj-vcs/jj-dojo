@@ -19,6 +19,7 @@ import * as vscode from 'vscode';
 import {Api, Commit} from '../../api/api';
 import {logAndShowInternalError} from '../../logging/logging';
 import {ResourceState} from '../working_copy/resource_state';
+import * as copyFilePath from './copy_file_path';
 import {catchError} from './hooks/catch_error';
 import * as openDiff from './open_diff';
 import * as openDiffs from './open_diffs';
@@ -36,14 +37,27 @@ interface BaseCommand {
   cb: VscodeCommandCallback;
 }
 
+/** Optional hooks to customize shared command behavior. */
+export interface BaseCommandOptions {
+  /** Optional transform applied to workspace-relative paths before copying. */
+  transformCopyFilePath?: (filePath: string) => string;
+}
+
 /**
  * Registers shared commands used in both upstream `jj-dojo` and Cider.
  */
 export function registerBaseCommands(
   api: Api,
   getSelectedCommit: () => Commit | undefined,
+  options?: BaseCommandOptions,
 ): vscode.Disposable[] {
   const commands: BaseCommand[] = [
+    {
+      command: 'jj.copyFilePath',
+      cb: async (...args) => {
+        await copyFilePath.run(args, options?.transformCopyFilePath);
+      },
+    },
     {
       command: 'jj.openDiffForCommit',
       cb: async (...args) => {

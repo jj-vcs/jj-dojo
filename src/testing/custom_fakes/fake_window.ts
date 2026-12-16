@@ -50,6 +50,11 @@ export class FakeWindow {
     .and.returnValue({
       dispose: () => {},
     });
+  readonly registerFileDecorationProvider = jasmine
+    .createSpy('registerFileDecorationProvider')
+    .and.returnValue({
+      dispose: () => {},
+    });
 
   createOutputChannel(name: string): FakeLogOutputChannel {
     const channel = this.outputChannels.get(name);
