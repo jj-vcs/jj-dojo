@@ -195,7 +195,7 @@ class JjCommitRowChipInternal extends LitElement {
       class="wrapper"
       style="
         border-color: ${this.chip.color.border};
-        background-color: ${this.chip.color.background};
+        background: ${this.chip.color.background};
       "
     >
       <jj-commit-row-chip-content
@@ -399,7 +399,7 @@ class JjCommitRowChipContent extends LitElement {
       ?underlineOnHover=${this.chip.underlineOnHover ?? false}
       title=${ifDefined(this.chip.tooltip)}
       style="
-      background-color: ${this.chip.color.background};
+      background: ${this.chip.color.background};
       color: ${this.chip.color.foreground};
       white-space: nowrap;
     "
