@@ -24,6 +24,7 @@ import {OutputChannelLogger} from './logging/output_channel_logger';
 import {JjUi} from './ui/ui';
 
 let activeCleanup: (() => Promise<void>) | undefined;
+let activeApi: ApiImpl | undefined;
 
 export async function activate(context: vscode.ExtensionContext) {
   const logger = new OutputChannelLogger();
@@ -41,6 +42,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const api = new ApiImpl(client, fileSystemWatcher);
   const jjUi = new JjUi(context, api);
 
+  activeApi = api;
   const cleanup = async () => {
     jjUi.dispose();
     await Promise.all([api.dispose(), fileSystemWatcher.dispose()]);
@@ -56,9 +58,24 @@ export async function activate(context: vscode.ExtensionContext) {
 export async function deactivate() {
   const cleanup = activeCleanup;
   activeCleanup = undefined;
+  activeApi = undefined;
   try {
     await cleanup?.();
   } finally {
     removeGlobalLogger();
   }
 }
+
+export const TEST_ONLY = {
+  /**
+   * Waits for any ongoing API state requests and their state-change listeners
+   * to settle before tearing down the extension in tests.
+   */
+  async waitForIdle(): Promise<void> {
+    if (!activeApi) {
+      return;
+    }
+    await activeApi.waitForIdle();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  },
+};
