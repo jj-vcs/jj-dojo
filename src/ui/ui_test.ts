@@ -21,7 +21,11 @@ import {
   Api,
   ChangeId,
   Commit,
+  CommitFile,
   CommitId,
+  FileId,
+  FileMetadata,
+  ModificationType,
   OperationId,
   RepoState,
 } from '../api/api';
@@ -29,8 +33,10 @@ import {Logger} from '../logging/logger';
 import {removeGlobalLogger, setGlobalLogger} from '../logging/logging';
 import {fakeCommit} from '../testing/fakes';
 import {fakeVscode, installVscode} from '../testing/install_vscode';
+import {Merge} from '../utils/merge';
 import {FileDecorationProvider} from './file_decoration/file_decoration_provider';
 import {JjUiBase} from './ui';
+import {ResourceState} from './working_copy/resource_state';
 import {WorkingCopy} from './working_copy/working_copy';
 
 describe('JjUiBase', () => {
@@ -74,6 +80,9 @@ describe('JjUiBase', () => {
 
   beforeEach(() => {
     installVscode();
+    fakeVscode().workspace.workspaceFolders = [
+      {uri: vscode.Uri.file('/workspace/root'), name: 'root', index: 0},
+    ];
     logger = jasmine.createSpyObj<Logger>('Logger', ['info', 'error']);
     setGlobalLogger(logger);
     onStateChangedEmitter = new vscode.EventEmitter<void>();
@@ -171,5 +180,98 @@ describe('JjUiBase', () => {
     expect(
       fakeVscode().commands.commands.has('jj.openDiffForCommit'),
     ).toBeFalse();
+  });
+
+  it('updates jj.conflictedFiles context key from repo state', async () => {
+    getRepoState.and.resolveTo({
+      ...makeRepoState(),
+      conflictedFiles: [
+        {
+          path: 'dir/conflict.ts',
+          modificationType: ModificationType.CONFLICTED,
+          mergedFileMetadata: Merge.fromResolved(undefined),
+        },
+      ],
+    });
+
+    ui = new JjUiBase(createFakeApi(), onSelectedCommitChangedEmitter.event);
+    await flushMicrotasks();
+
+    expect(
+      await vscode.commands.executeCommand('getContext', 'jj.conflictedFiles'),
+    ).toEqual([vscode.Uri.file('/workspace/root/dir/conflict.ts').fsPath]);
+  });
+
+  it('uses uri.path for non-file workspace schemes in jj.conflictedFiles', async () => {
+    fakeVscode().workspace.workspaceFolders = [
+      {
+        uri: vscode.Uri.from({scheme: 'cider', path: '/workspace/root'}),
+        name: 'root',
+        index: 0,
+      },
+    ];
+    getRepoState.and.resolveTo({
+      ...makeRepoState(),
+      conflictedFiles: [
+        {
+          path: 'dir/conflict.ts',
+          modificationType: ModificationType.CONFLICTED,
+          mergedFileMetadata: Merge.fromResolved(undefined),
+        },
+      ],
+    });
+
+    ui = new JjUiBase(createFakeApi(), onSelectedCommitChangedEmitter.event);
+    await flushMicrotasks();
+
+    expect(
+      await vscode.commands.executeCommand('getContext', 'jj.conflictedFiles'),
+    ).toEqual(['/workspace/root/dir/conflict.ts']);
+  });
+
+  it('delegates jj.mergeEditor auto fallback to subclass isAutoMergeEditorEnabled', async () => {
+    const conflictedMetadata: Merge<FileMetadata | undefined> =
+      Merge.fromAlternatingAddsAndRemoves([
+        {fileId: new FileId('id-1')},
+        {fileId: new FileId('id-2')},
+        {fileId: new FileId('id-3')},
+      ]);
+    const conflictFile: CommitFile = {
+      path: 'dir/conflict.ts',
+      modificationType: ModificationType.CONFLICTED,
+      mergedFileMetadata: conflictedMetadata,
+    };
+    const commit = fakeCommit({
+      id: new CommitId('aaaa'),
+      changeId: new ChangeId('ch-a'),
+      active: true,
+    });
+    getRepoState.and.resolveTo({
+      opHead: new OperationId('op-1'),
+      commits: [commit],
+      conflictedFiles: [conflictFile],
+    });
+
+    class CustomJjUi extends JjUiBase {
+      protected override isAutoMergeEditorEnabled(): boolean {
+        return true;
+      }
+    }
+
+    ui = new CustomJjUi(createFakeApi(), onSelectedCommitChangedEmitter.event);
+    const executeSpy = spyOn(vscode.commands, 'executeCommand').and.resolveTo(
+      undefined,
+    );
+    const openFileInHandler =
+      fakeVscode().commands.commands.get('jj.openFileIn');
+    expect(openFileInHandler).toBeDefined();
+    const resourceState = new ResourceState(conflictFile, commit);
+
+    await openFileInHandler!(resourceState);
+
+    expect(executeSpy).toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.objectContaining({path: '/workspace/root/dir/conflict.ts'}),
+    );
   });
 });

@@ -83,6 +83,10 @@ export class FakeFileSystem {
     this.files.set(uri.toString(), bytes);
   }
 
+  delete(uri: vscode.Uri): void {
+    this.files.delete(uri.toString());
+  }
+
   async readFile(uri: vscode.Uri): Promise<Uint8Array> {
     const provider = this.providers.get(uri.scheme);
     if (provider) {

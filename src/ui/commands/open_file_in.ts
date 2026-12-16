@@ -17,12 +17,17 @@
 
 import * as vscode from 'vscode';
 import {Utils} from 'vscode-uri';
+import {Api} from '../../api/api';
 import {JjError} from '../../error/error';
 import {logAndShowUserError, logError} from '../../logging/logging';
 import {ResourceState} from '../working_copy/resource_state';
 
 /** Command runner for `jj.openFileIn`. */
-export async function run(resourceState: ResourceState): Promise<void> {
+export async function run(
+  api: Api,
+  resourceState: ResourceState,
+  isAutoMergeEditorEnabled: () => boolean = defaultIsAutoMergeEditorEnabled,
+): Promise<void> {
   const uri = resourceState.resourceUri;
   if (await isSymbolicLink(uri)) {
     const filename = Utils.basename(uri);
@@ -37,6 +42,17 @@ export async function run(resourceState: ResourceState): Promise<void> {
     'diffEditor';
 
   try {
+    if (
+      resourceState.file.mergedFileMetadata.adds.length === 2 &&
+      isMergeEditorEnabled(isAutoMergeEditorEnabled) &&
+      // Make sure the file is still conflicted at the working copy.
+      (await api.getRepoState()).conflictedFiles.find(
+        (file) => file.path === resourceState.file.path,
+      )?.mergedFileMetadata.adds.length === 2
+    ) {
+      await vscode.commands.executeCommand<void>('jj.openMergeEditor', uri);
+      return;
+    }
     if (openInDiffEditor) {
       if (resourceState.commit.active) {
         await vscode.commands.executeCommand('jj.openDiffForWorkingCopy', uri);
@@ -55,6 +71,31 @@ export async function run(resourceState: ResourceState): Promise<void> {
       JjError.from(error).addPrefix(`Opening file failed ${uri.fsPath}`),
     );
   }
+}
+
+/**
+ * Default fallback used when `jj.mergeEditor` is `'auto'`.
+ */
+export function defaultIsAutoMergeEditorEnabled(): boolean {
+  return vscode.workspace
+    .getConfiguration('git')
+    .get<boolean>('mergeEditor', false);
+}
+
+/**
+ * Returns whether clicking a two-sided conflicted file should open the 3-way
+ * merge editor.
+ */
+function isMergeEditorEnabled(
+  isAutoMergeEditorEnabled: () => boolean,
+): boolean {
+  const mergeEditor = vscode.workspace
+    .getConfiguration('jj')
+    .get<boolean | 'auto'>('mergeEditor', 'auto');
+  if (mergeEditor === 'auto') {
+    return isAutoMergeEditorEnabled();
+  }
+  return mergeEditor === true;
 }
 
 async function isSymbolicLink(resource: vscode.Uri): Promise<boolean> {

@@ -91,6 +91,7 @@ describe('registerBaseCommands', () => {
     expect(commands.has('jj.graph.openDiffs')).toBeTrue();
     expect(commands.has('jj.openFile')).toBeTrue();
     expect(commands.has('jj.openFileIn')).toBeTrue();
+    expect(commands.has('jj.openMergeEditor')).toBeTrue();
     expect(commands.has('jj.includeParentInWorkingCopyDiffs')).toBeTrue();
     expect(commands.has('jj.excludeParentInWorkingCopyDiffs')).toBeTrue();
     expect(commands.has('jj.toggleParentInWorkingCopyDiffs')).toBeTrue();
@@ -105,6 +106,7 @@ describe('registerBaseCommands', () => {
     expect(commands.has('jj.graph.openDiffs')).toBeFalse();
     expect(commands.has('jj.openFile')).toBeFalse();
     expect(commands.has('jj.openFileIn')).toBeFalse();
+    expect(commands.has('jj.openMergeEditor')).toBeFalse();
     expect(commands.has('jj.includeParentInWorkingCopyDiffs')).toBeFalse();
     expect(commands.has('jj.excludeParentInWorkingCopyDiffs')).toBeFalse();
     expect(commands.has('jj.toggleParentInWorkingCopyDiffs')).toBeFalse();

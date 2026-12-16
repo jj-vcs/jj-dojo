@@ -35,6 +35,7 @@ import {
   FakeRange,
   FakeScm,
   FakeSelection,
+  FakeTabInputText,
   FakeTextEdit,
   FakeThemeColor,
   FakeWindow,
@@ -75,6 +76,7 @@ export function installVscode() {
     Position: FakePosition,
     Range: FakeRange,
     Selection: FakeSelection,
+    TabInputText: FakeTabInputText,
     TextEdit: FakeTextEdit,
     ThemeColor: FakeThemeColor,
     // vscode-uri has its static functions like joinPath/dirname/etc.

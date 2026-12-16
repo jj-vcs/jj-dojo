@@ -17,7 +17,16 @@
 
 import 'jasmine';
 import * as vscode from 'vscode';
-import {CommitId, ModificationType} from '../../api/api';
+import {
+  Api,
+  CommitFile,
+  CommitId,
+  FileId,
+  FileMetadata,
+  ModificationType,
+  OperationId,
+  RepoState,
+} from '../../api/api';
 import {Logger} from '../../logging/logger';
 import {removeGlobalLogger, setGlobalLogger} from '../../logging/logging';
 import {fakeCommit} from '../../testing/fakes';
@@ -25,6 +34,13 @@ import {fakeVscode, installVscode} from '../../testing/install_vscode';
 import {Merge} from '../../utils/merge';
 import {ResourceState} from '../working_copy/resource_state';
 import {run} from './open_file_in';
+
+const conflictedMetadata: Merge<FileMetadata | undefined> =
+  Merge.fromAlternatingAddsAndRemoves([
+    {fileId: new FileId('id-1')},
+    {fileId: new FileId('id-2')},
+    {fileId: new FileId('id-3')},
+  ]);
 
 function makeResourceState(path: string, active = false): ResourceState {
   return new ResourceState(
@@ -43,6 +59,25 @@ function makeResourceState(path: string, active = false): ResourceState {
 describe('open_file_in', () => {
   let logger: jasmine.SpyObj<Logger>;
   let executeCommandSpy: jasmine.Spy;
+  let api: jasmine.SpyObj<Api>;
+  let repoState: {
+    opHead: OperationId;
+    commits: ReturnType<typeof fakeCommit>[];
+    conflictedFiles: CommitFile[];
+  };
+
+  function addConflictedFile(): ResourceState {
+    const file: CommitFile = {
+      path: 'path/to/file',
+      modificationType: ModificationType.CONFLICTED,
+      mergedFileMetadata: conflictedMetadata,
+    };
+    repoState.conflictedFiles = [file];
+    return new ResourceState(
+      file,
+      fakeCommit({id: new CommitId('myCommitId')}),
+    );
+  }
 
   beforeEach(() => {
     installVscode();
@@ -55,10 +90,25 @@ describe('open_file_in', () => {
     vscode.commands.registerCommand('vscode.open', () => {});
     vscode.commands.registerCommand('jj.openDiffForWorkingCopy', () => {});
     vscode.commands.registerCommand('jj.openDiffForCommit', () => {});
+    vscode.commands.registerCommand('jj.openMergeEditor', () => {});
     executeCommandSpy = spyOn(
       vscode.commands,
       'executeCommand',
     ).and.callThrough();
+
+    repoState = {
+      opHead: new OperationId('opHead'),
+      commits: [fakeCommit({id: new CommitId('myCommitId'), active: true})],
+      conflictedFiles: [],
+    };
+    api = jasmine.createSpyObj<Api>('Api', [
+      'waitUntilInitialized',
+      'getRepoState',
+      'getRepoAndWorkingCopyState',
+      'readFileAtCommit',
+      'readFileById',
+    ]);
+    api.getRepoState.and.callFake(async (): Promise<RepoState> => repoState);
   });
 
   afterEach(() => {
@@ -74,7 +124,7 @@ describe('open_file_in', () => {
       size: 0,
     });
 
-    await run(resourceState);
+    await run(api, resourceState);
 
     expect(fakeVscode().window.showErrorMessage).toHaveBeenCalledOnceWith(
       'Unable to open mysymlink: file is a symbolic link',
@@ -83,13 +133,136 @@ describe('open_file_in', () => {
     expect(executeCommandSpy).not.toHaveBeenCalled();
   });
 
+  it('opens merge editor when jj.mergeEditor is true even if git.mergeEditor is false', async () => {
+    await vscode.workspace.getConfiguration('jj').update('mergeEditor', true);
+    await vscode.workspace.getConfiguration('git').update('mergeEditor', false);
+    const resourceState = addConflictedFile();
+
+    await run(api, resourceState);
+
+    expect(executeCommandSpy).toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.objectContaining({path: resourceState.resourceUri.path}),
+    );
+  });
+
+  it('does not open merge editor when jj.mergeEditor is false even if git.mergeEditor is true', async () => {
+    await vscode.workspace.getConfiguration('jj').update('mergeEditor', false);
+    await vscode.workspace.getConfiguration('git').update('mergeEditor', true);
+    const resourceState = addConflictedFile();
+
+    await run(api, resourceState);
+
+    expect(executeCommandSpy).toHaveBeenCalledWith(
+      'vscode.open',
+      jasmine.objectContaining({path: resourceState.resourceUri.path}),
+    );
+    expect(executeCommandSpy).not.toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.anything(),
+    );
+  });
+
+  it('opens merge editor when jj.mergeEditor is auto and git.mergeEditor is true', async () => {
+    await vscode.workspace.getConfiguration('jj').update('mergeEditor', 'auto');
+    await vscode.workspace.getConfiguration('git').update('mergeEditor', true);
+    const resourceState = addConflictedFile();
+
+    await run(api, resourceState);
+
+    expect(executeCommandSpy).toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.objectContaining({path: resourceState.resourceUri.path}),
+    );
+  });
+
+  it('does not open merge editor when jj.mergeEditor is auto and git.mergeEditor is false', async () => {
+    await vscode.workspace.getConfiguration('jj').update('mergeEditor', 'auto');
+    await vscode.workspace.getConfiguration('git').update('mergeEditor', false);
+    const resourceState = addConflictedFile();
+
+    await run(api, resourceState);
+
+    expect(executeCommandSpy).toHaveBeenCalledWith(
+      'vscode.open',
+      jasmine.objectContaining({path: resourceState.resourceUri.path}),
+    );
+    expect(executeCommandSpy).not.toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.anything(),
+    );
+  });
+
+  it('reads git.mergeEditor when jj.mergeEditor is unset', async () => {
+    await vscode.workspace.getConfiguration('git').update('mergeEditor', true);
+    const resourceState = addConflictedFile();
+
+    await run(api, resourceState);
+
+    expect(executeCommandSpy).toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.objectContaining({path: resourceState.resourceUri.path}),
+    );
+  });
+
+  it('does not open merge editor when jj.mergeEditor and git.mergeEditor are unset', async () => {
+    const resourceState = addConflictedFile();
+
+    await run(api, resourceState);
+
+    expect(executeCommandSpy).toHaveBeenCalledWith(
+      'vscode.open',
+      jasmine.objectContaining({path: resourceState.resourceUri.path}),
+    );
+    expect(executeCommandSpy).not.toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.anything(),
+    );
+  });
+
+  it('uses custom isAutoMergeEditorEnabled fallback when jj.mergeEditor is auto', async () => {
+    await vscode.workspace.getConfiguration('jj').update('mergeEditor', 'auto');
+    await vscode.workspace.getConfiguration('git').update('mergeEditor', false);
+    const resourceState = addConflictedFile();
+
+    await run(api, resourceState, () => true);
+
+    expect(executeCommandSpy).toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.objectContaining({path: resourceState.resourceUri.path}),
+    );
+  });
+
+  it('does not open merge editor if the conflict is resolved in the working copy', async () => {
+    await vscode.workspace.getConfiguration('jj').update('mergeEditor', true);
+    const resourceState = new ResourceState(
+      {
+        path: 'path/to/file',
+        modificationType: ModificationType.CONFLICTED,
+        mergedFileMetadata: conflictedMetadata,
+      },
+      fakeCommit({id: new CommitId('myCommitId')}),
+    );
+
+    await run(api, resourceState);
+
+    expect(executeCommandSpy).toHaveBeenCalledWith(
+      'vscode.open',
+      jasmine.objectContaining({path: resourceState.resourceUri.path}),
+    );
+    expect(executeCommandSpy).not.toHaveBeenCalledWith(
+      'jj.openMergeEditor',
+      jasmine.anything(),
+    );
+  });
+
   it('opens diff for working copy when openFileIn is diffEditor and commit is active', async () => {
     await vscode.workspace
       .getConfiguration('jj')
       .update('openFileIn', 'diffEditor');
     const resourceState = makeResourceState('dir/path.txt', /* active= */ true);
 
-    await run(resourceState);
+    await run(api, resourceState);
 
     expect(executeCommandSpy).toHaveBeenCalledOnceWith(
       'jj.openDiffForWorkingCopy',
@@ -106,7 +279,7 @@ describe('open_file_in', () => {
       /* active= */ false,
     );
 
-    await run(resourceState);
+    await run(api, resourceState);
 
     expect(executeCommandSpy).toHaveBeenCalledOnceWith(
       'jj.openDiffForCommit',
@@ -123,7 +296,7 @@ describe('open_file_in', () => {
       /* active= */ false,
     );
 
-    await run(resourceState);
+    await run(api, resourceState);
 
     expect(executeCommandSpy).toHaveBeenCalledOnceWith(
       'vscode.open',
@@ -135,7 +308,7 @@ describe('open_file_in', () => {
     executeCommandSpy.and.rejectWith(new Error('open failed'));
     const resourceState = makeResourceState('dir/path.txt');
 
-    await expectAsync(run(resourceState)).toBeResolved();
+    await expectAsync(run(api, resourceState)).toBeResolved();
     expect(logger.error).toHaveBeenCalled();
   });
 });
