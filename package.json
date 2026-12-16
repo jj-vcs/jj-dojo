@@ -92,10 +92,37 @@
         "category": "JJ"
       },
       {
+        "command": "jj.openDiffsForWorkingCopy",
+        "title": "Open Diffs for Working Copy",
+        "category": "JJ"
+      },
+      {
+        "command": "jj.graph.openDiffs",
+        "title": "View Diffs",
+        "category": "JJ",
+        "enablement": "(origin == 'commitRow' && jj.graph.isOpenDiffsEnabled) || (origin != 'commitRow')",
+        "icon": "$(diff-multiple)"
+      },
+      {
         "command": "jj.openFile",
         "title": "Open File",
         "category": "JJ",
         "icon": "$(go-to-file)"
+      },
+      {
+        "command": "jj.includeParentInWorkingCopyDiffs",
+        "title": "Include Parent Commit in Diff",
+        "category": "JJ"
+      },
+      {
+        "command": "jj.excludeParentInWorkingCopyDiffs",
+        "title": "Exclude Parent Commit in Diff",
+        "category": "JJ"
+      },
+      {
+        "command": "jj.toggleParentInWorkingCopyDiffs",
+        "title": "Toggle Parent Commit in Diff",
+        "category": "JJ"
       }
     ],
     "menus": {
@@ -109,8 +136,36 @@
           "when": "false"
         },
         {
+          "command": "jj.graph.openDiffs",
+          "when": "false"
+        },
+        {
           "command": "jj.openFile",
           "when": "false"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "jj.includeParentInWorkingCopyDiffs",
+          "group": "1_settings@1",
+          "when": "scmProvider == jj && !config.jj.includeParentInWorkingCopyDiffs"
+        },
+        {
+          "command": "jj.excludeParentInWorkingCopyDiffs",
+          "group": "1_settings@1",
+          "when": "scmProvider == jj && config.jj.includeParentInWorkingCopyDiffs && config.jj.includeParentInWorkingCopyDiffs != 'auto'"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "command": "jj.graph.openDiffs",
+          "group": "0_group@2",
+          "when": "scmProvider == jj && scmResourceGroup != conflicts"
+        },
+        {
+          "command": "jj.graph.openDiffs",
+          "group": "inline@2",
+          "when": "scmProvider == jj && scmResourceGroup != conflicts"
         }
       ],
       "scm/resourceFolder/context": [

@@ -32,6 +32,8 @@ ts_library(
         "//src/logging",
         "//src/ui/working_copy",
         "//src/utils",
+        "//src/utils:commit_evolution",
+        "//src/utils:commit_topology",
     ],
 )
 

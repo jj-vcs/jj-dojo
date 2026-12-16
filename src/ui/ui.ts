@@ -93,7 +93,9 @@ export class JjUiBase implements vscode.Disposable {
         wcParentFsProvider,
         options,
       ),
-      ...registerBaseCommands(this.api),
+      ...registerBaseCommands(this.api, () =>
+        this.workingCopy.getSelectedCommit(),
+      ),
     );
     void this.updateWorkingCopy();
   }
