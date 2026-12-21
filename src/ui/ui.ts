@@ -19,6 +19,8 @@ import * as vscode from 'vscode';
 import {Api, Commit} from '../api/api';
 import {logError} from '../logging/logging';
 import {dispose} from '../utils/dispose';
+import {getWorkspaceUri} from '../utils/workspace_uri';
+import {defaultIsAutoMergeEditorEnabled} from './commands/open_file_in';
 import {registerBaseCommands} from './commands/registry';
 import {CommitGraphViewProvider} from './commit_graph_provider/commit_graph_provider';
 import {ExtensionShapeImpl} from './commit_graph_provider/extension_shape_impl';
@@ -103,6 +105,7 @@ export class JjUiBase implements vscode.Disposable {
         {
           transformCopyFilePath: (filePath) =>
             this.transformCopyFilePath(filePath),
+          isAutoMergeEditorEnabled: () => this.isAutoMergeEditorEnabled(),
         },
       ),
     );
@@ -119,6 +122,10 @@ export class JjUiBase implements vscode.Disposable {
     return filePath;
   }
 
+  protected isAutoMergeEditorEnabled(): boolean {
+    return defaultIsAutoMergeEditorEnabled();
+  }
+
   private async updateWorkingCopy(): Promise<void> {
     try {
       const repoState = await this.api.getRepoState();
@@ -127,6 +134,18 @@ export class JjUiBase implements vscode.Disposable {
       }
       this.fileDecorationProvider.update(repoState);
       await this.workingCopy.update(repoState);
+      if (this.isDisposed) {
+        return;
+      }
+      const conflictedFiles = repoState.conflictedFiles.map((commitFile) => {
+        const uri = getWorkspaceUri(commitFile.path);
+        return uri.scheme === 'file' ? uri.fsPath : uri.path;
+      });
+      await vscode.commands.executeCommand(
+        'setContext',
+        'jj.conflictedFiles',
+        conflictedFiles,
+      );
     } catch (err: unknown) {
       if (!this.isDisposed) {
         logError(err);

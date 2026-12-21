@@ -39,6 +39,11 @@ export class FakeWindow {
 
   activeTextEditor: vscode.TextEditor | undefined = undefined;
   readonly visibleTextEditors: vscode.TextEditor[] = [];
+  tabGroups: {
+    activeTabGroup: {activeTab: vscode.Tab | undefined};
+  } = {
+    activeTabGroup: {activeTab: undefined},
+  };
   readonly createTextEditorDecorationType = jasmine
     .createSpy('createTextEditorDecorationType')
     .and.returnValue({

@@ -41,6 +41,24 @@
           "default": "codeEditor",
           "description": "When clicking on a file entry in the Source Control view, open it in a code editor or a diff editor."
         },
+        "jj.mergeEditor": {
+          "type": [
+            "boolean",
+            "string"
+          ],
+          "enum": [
+            true,
+            false,
+            "auto"
+          ],
+          "markdownEnumDescriptions": [
+            "Open conflicted files in the 3-way merge editor.",
+            "Open conflicted files in the standard code or diff editor.",
+            "Use the value of `git.mergeEditor`."
+          ],
+          "default": "auto",
+          "markdownDescription": "Controls whether clicking a conflicted file in the Source Control view opens it in the 3-way merge editor."
+        },
         "jj.includeParentInWorkingCopyDiffs": {
           "type": [
             "boolean",
@@ -155,6 +173,17 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "jj.openMergeEditor",
+        "title": "Resolve Conflicts in Merge Editor",
+        "category": "JJ"
+      },
+      {
+        "command": "jj.openMergeEditorDisabled",
+        "title": "Resolve Conflicts in Merge Editor (Disabled since there are more than two sides to the conflict)",
+        "category": "JJ",
+        "enablement": "false"
+      },
+      {
         "command": "jj.includeParentInWorkingCopyDiffs",
         "title": "Include Parent Commit in Diff",
         "category": "JJ"
@@ -190,6 +219,14 @@
         },
         {
           "command": "jj.openFile",
+          "when": "false"
+        },
+        {
+          "command": "jj.openMergeEditor",
+          "when": "!isMergeEditor && !isInDiffEditor && resourcePath in jj.conflictedFiles"
+        },
+        {
+          "command": "jj.openMergeEditorDisabled",
           "when": "false"
         }
       ],
@@ -230,6 +267,16 @@
         }
       ],
       "scm/resourceState/context": [
+        {
+          "command": "jj.openMergeEditor",
+          "when": "scmProvider == jj && scmResourceGroup == conflicts && scmResourceState == twoSidedConflict",
+          "group": "scm0@1"
+        },
+        {
+          "command": "jj.openMergeEditorDisabled",
+          "when": "scmProvider == jj && scmResourceGroup == conflicts && scmResourceState != twoSidedConflict",
+          "group": "scm0@1"
+        },
         {
           "command": "jj.openFile",
           "when": "scmProvider == jj && config.jj.openFileIn == diffEditor",

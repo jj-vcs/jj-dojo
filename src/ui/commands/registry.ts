@@ -25,6 +25,7 @@ import * as openDiff from './open_diff';
 import * as openDiffs from './open_diffs';
 import * as openFile from './open_file';
 import * as openFileIn from './open_file_in';
+import * as openMergeEditor from './open_merge_editor';
 import {
   excludeParentInWorkingCopyDiffs,
   includeParentInWorkingCopyDiffs,
@@ -41,6 +42,8 @@ interface BaseCommand {
 export interface BaseCommandOptions {
   /** Optional transform applied to workspace-relative paths before copying. */
   transformCopyFilePath?: (filePath: string) => string;
+  /** Optional fallback used when `jj.mergeEditor` is `'auto'`. */
+  isAutoMergeEditorEnabled?: () => boolean;
 }
 
 /**
@@ -96,7 +99,13 @@ export function registerBaseCommands(
             'jj.openFileIn must be called with a ResourceState argument.',
           );
         }
-        await openFileIn.run(args[0]);
+        await openFileIn.run(api, args[0], options?.isAutoMergeEditorEnabled);
+      },
+    },
+    {
+      command: 'jj.openMergeEditor',
+      cb: async (...args) => {
+        await openMergeEditor.run(api, args);
       },
     },
     {

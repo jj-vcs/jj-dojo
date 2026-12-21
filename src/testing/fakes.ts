@@ -35,6 +35,7 @@ import {
   FakeSourceControlResourceGroup,
 } from './custom_fakes/fake_scm';
 import {FakeSelection} from './custom_fakes/fake_selection';
+import {FakeTabInputText} from './custom_fakes/fake_tab_input_text';
 import {FakeTextEdit} from './custom_fakes/fake_text_edit';
 import {FakeThemeColor} from './custom_fakes/fake_theme_color';
 import {FakeWebview} from './custom_fakes/fake_webview';
@@ -76,6 +77,7 @@ export {
   FakeSelection,
   FakeSourceControl,
   FakeSourceControlResourceGroup,
+  FakeTabInputText,
   FakeTextDocument,
   FakeTextEdit,
   FakeTextEditor,
