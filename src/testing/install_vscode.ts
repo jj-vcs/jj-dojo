@@ -25,6 +25,7 @@ import {
   FakeCodeLens,
   FakeCommands,
   FakeDisposable,
+  FakeEnv,
   FakeEventEmitter,
   FakeExtensions,
   FakeFileSystemError,
@@ -89,6 +90,7 @@ export function installVscode() {
 
   // Assign the rest of the classes.
   const restOfClasses = {
+    env: new FakeEnv(),
     workspace: new FakeWorkspace(),
     languages: new FakeLanguages(),
     commands: new FakeCommands(),

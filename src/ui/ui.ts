@@ -24,6 +24,7 @@ import {CommitGraphViewProvider} from './commit_graph_provider/commit_graph_prov
 import {ExtensionShapeImpl} from './commit_graph_provider/extension_shape_impl';
 import {StateConverter} from './commit_graph_provider/state_converter';
 import {removeFocusModeConfigCache} from './config/focus_mode_config';
+import {FileDecorationProvider} from './file_decoration/file_decoration_provider';
 import {CommitIdFileSystemProvider} from './file_system_providers/commit_id_file_system_provider';
 import {EmptyFileSystemProvider} from './file_system_providers/empty_file_system_provider';
 import {FileIdFileSystemProvider} from './file_system_providers/file_id_file_system_provider';
@@ -36,6 +37,7 @@ export class JjUiBase implements vscode.Disposable {
   protected readonly disposables: vscode.Disposable[] = [];
   protected readonly sourceControl: vscode.SourceControl;
   protected readonly workingCopy: WorkingCopy;
+  protected readonly fileDecorationProvider = new FileDecorationProvider();
   private isDisposed = false;
 
   constructor(
@@ -70,9 +72,11 @@ export class JjUiBase implements vscode.Disposable {
       wcParentFsProvider,
       this.sourceControl,
       this.workingCopy,
+      this.fileDecorationProvider,
       this.api.onStateChanged(() => {
         void this.updateWorkingCopy();
       }),
+      vscode.window.registerFileDecorationProvider(this.fileDecorationProvider),
       vscode.workspace.registerFileSystemProvider(
         'jj-commits',
         commitIdFsProvider,
@@ -93,8 +97,13 @@ export class JjUiBase implements vscode.Disposable {
         wcParentFsProvider,
         options,
       ),
-      ...registerBaseCommands(this.api, () =>
-        this.workingCopy.getSelectedCommit(),
+      ...registerBaseCommands(
+        this.api,
+        () => this.workingCopy.getSelectedCommit(),
+        {
+          transformCopyFilePath: (filePath) =>
+            this.transformCopyFilePath(filePath),
+        },
       ),
     );
     void this.updateWorkingCopy();
@@ -106,12 +115,17 @@ export class JjUiBase implements vscode.Disposable {
     dispose(this.disposables);
   }
 
+  protected transformCopyFilePath(filePath: string): string {
+    return filePath;
+  }
+
   private async updateWorkingCopy(): Promise<void> {
     try {
       const repoState = await this.api.getRepoState();
       if (this.isDisposed) {
         return;
       }
+      this.fileDecorationProvider.update(repoState);
       await this.workingCopy.update(repoState);
     } catch (err: unknown) {
       if (!this.isDisposed) {

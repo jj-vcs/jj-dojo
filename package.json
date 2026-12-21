@@ -69,6 +69,46 @@
           "light": "#ff800033",
           "dark": "#ff983133"
         }
+      },
+      {
+        "id": "jjDecoration.added",
+        "description": "Color for added files.",
+        "defaults": {
+          "light": "#188038",
+          "dark": "#81C995",
+          "highContrastLight": "#188038",
+          "highContrast": "#81C995"
+        }
+      },
+      {
+        "id": "jjDecoration.modified",
+        "description": "Color for modified files.",
+        "defaults": {
+          "light": "#1967D2",
+          "dark": "#8AB4F8",
+          "highContrastLight": "#1967D2",
+          "highContrast": "#8AB4F8"
+        }
+      },
+      {
+        "id": "jjDecoration.deleted",
+        "description": "Color for deleted files.",
+        "defaults": {
+          "light": "#C5221F",
+          "dark": "#F28B82",
+          "highContrastLight": "#C5221F",
+          "highContrast": "#F28B82"
+        }
+      },
+      {
+        "id": "jjDecoration.conflicted",
+        "description": "Color for conflicted files.",
+        "defaults": {
+          "light": "#E51400",
+          "dark": "#F6AEA9",
+          "highContrastLight": "#E51400",
+          "highContrast": "#F6AEA9"
+        }
       }
     ],
     "commands": [
@@ -79,6 +119,11 @@
       {
         "command": "jj.mergeConflict.acceptOneSide",
         "title": "Accept one side"
+      },
+      {
+        "command": "jj.copyFilePath",
+        "title": "Copy Path",
+        "category": "JJ"
       },
       {
         "command": "jj.openDiffForCommit",
@@ -127,6 +172,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "jj.copyFilePath",
+          "when": "false"
+        },
         {
           "command": "jj.openDiffForCommit",
           "when": "false"
@@ -190,6 +239,11 @@
           "command": "jj.openDiffForCommit",
           "when": "scmProvider == jj && config.jj.openFileIn != diffEditor",
           "group": "scm1@2"
+        },
+        {
+          "command": "jj.copyFilePath",
+          "when": "scmProvider == jj",
+          "group": "scm3@1"
         },
         {
           "command": "jj.openFile",

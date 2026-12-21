@@ -29,6 +29,7 @@ import {Logger} from '../logging/logger';
 import {removeGlobalLogger, setGlobalLogger} from '../logging/logging';
 import {fakeCommit} from '../testing/fakes';
 import {fakeVscode, installVscode} from '../testing/install_vscode';
+import {FileDecorationProvider} from './file_decoration/file_decoration_provider';
 import {JjUiBase} from './ui';
 import {WorkingCopy} from './working_copy/working_copy';
 
@@ -119,6 +120,7 @@ describe('JjUiBase', () => {
         }),
     );
     const updateSpy = spyOn(WorkingCopy.prototype, 'update').and.resolveTo();
+    const decorationSpy = spyOn(FileDecorationProvider.prototype, 'update');
 
     ui = new JjUiBase(createFakeApi(), onSelectedCommitChangedEmitter.event);
     expect(resolvers.length).toBeGreaterThanOrEqual(2);
@@ -129,6 +131,7 @@ describe('JjUiBase', () => {
     await flushMicrotasks();
 
     expect(updateSpy).not.toHaveBeenCalled();
+    expect(decorationSpy).not.toHaveBeenCalled();
     expect(logger.error).not.toHaveBeenCalled();
   });
 
@@ -147,11 +150,15 @@ describe('JjUiBase', () => {
     expect(logger.error).toHaveBeenCalledTimes(2);
   });
 
-  it('registers and disposes base SCM commands', () => {
+  it('registers FileDecorationProvider and base SCM commands', () => {
     getRepoState.and.resolveTo(makeRepoState());
     ui = new JjUiBase(createFakeApi(), onSelectedCommitChangedEmitter.event);
 
+    expect(
+      fakeVscode().window.registerFileDecorationProvider,
+    ).toHaveBeenCalledTimes(1);
     expect(fakeVscode().commands.commands.has('jj.openFileIn')).toBeTrue();
+    expect(fakeVscode().commands.commands.has('jj.copyFilePath')).toBeTrue();
     expect(
       fakeVscode().commands.commands.has('jj.openDiffForCommit'),
     ).toBeTrue();
@@ -160,6 +167,7 @@ describe('JjUiBase', () => {
     ui = undefined;
 
     expect(fakeVscode().commands.commands.has('jj.openFileIn')).toBeFalse();
+    expect(fakeVscode().commands.commands.has('jj.copyFilePath')).toBeFalse();
     expect(
       fakeVscode().commands.commands.has('jj.openDiffForCommit'),
     ).toBeFalse();
