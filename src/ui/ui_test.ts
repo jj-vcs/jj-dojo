@@ -28,7 +28,7 @@ import {
 import {Logger} from '../logging/logger';
 import {removeGlobalLogger, setGlobalLogger} from '../logging/logging';
 import {fakeCommit} from '../testing/fakes';
-import {installVscode} from '../testing/install_vscode';
+import {fakeVscode, installVscode} from '../testing/install_vscode';
 import {JjUiBase} from './ui';
 import {WorkingCopy} from './working_copy/working_copy';
 
@@ -145,5 +145,23 @@ describe('JjUiBase', () => {
     onStateChangedEmitter.fire();
     await flushMicrotasks();
     expect(logger.error).toHaveBeenCalledTimes(2);
+  });
+
+  it('registers and disposes base SCM commands', () => {
+    getRepoState.and.resolveTo(makeRepoState());
+    ui = new JjUiBase(createFakeApi(), onSelectedCommitChangedEmitter.event);
+
+    expect(fakeVscode().commands.commands.has('jj.openFileIn')).toBeTrue();
+    expect(
+      fakeVscode().commands.commands.has('jj.openDiffForCommit'),
+    ).toBeTrue();
+
+    ui.dispose();
+    ui = undefined;
+
+    expect(fakeVscode().commands.commands.has('jj.openFileIn')).toBeFalse();
+    expect(
+      fakeVscode().commands.commands.has('jj.openDiffForCommit'),
+    ).toBeFalse();
   });
 });

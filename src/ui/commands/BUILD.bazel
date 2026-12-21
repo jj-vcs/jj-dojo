@@ -27,7 +27,10 @@ ts_library(
     deps = [
         "//:node_modules/@types/vscode",
         "//:node_modules/vscode-uri",
+        "//src/api",
+        "//src/error",
         "//src/logging",
+        "//src/ui/working_copy",
         "//src/utils",
     ],
 )
@@ -38,6 +41,10 @@ jasmine_test(
     deps = [
         ":commands",
         "//:node_modules/@types/vscode",
+        "//src/api",
+        "//src/logging",
         "//src/testing",
+        "//src/ui/working_copy",
+        "//src/utils:merge",
     ],
 )
