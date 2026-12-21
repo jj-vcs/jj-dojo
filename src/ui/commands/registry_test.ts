@@ -74,7 +74,7 @@ describe('registerBaseCommands', () => {
     vscode.commands.registerCommand('vscode.diff', () => {});
     vscode.commands.registerCommand('vscode.changes', () => {});
 
-    disposables = registerBaseCommands(api);
+    disposables = registerBaseCommands(api, () => undefined);
   });
 
   afterEach(() => {
@@ -86,16 +86,40 @@ describe('registerBaseCommands', () => {
     const commands = fakeVscode().commands.commands;
     expect(commands.has('jj.openDiffForCommit')).toBeTrue();
     expect(commands.has('jj.openDiffForWorkingCopy')).toBeTrue();
+    expect(commands.has('jj.openDiffsForWorkingCopy')).toBeTrue();
+    expect(commands.has('jj.graph.openDiffs')).toBeTrue();
     expect(commands.has('jj.openFile')).toBeTrue();
     expect(commands.has('jj.openFileIn')).toBeTrue();
+    expect(commands.has('jj.includeParentInWorkingCopyDiffs')).toBeTrue();
+    expect(commands.has('jj.excludeParentInWorkingCopyDiffs')).toBeTrue();
+    expect(commands.has('jj.toggleParentInWorkingCopyDiffs')).toBeTrue();
 
     dispose(disposables);
     disposables = [];
 
     expect(commands.has('jj.openDiffForCommit')).toBeFalse();
     expect(commands.has('jj.openDiffForWorkingCopy')).toBeFalse();
+    expect(commands.has('jj.openDiffsForWorkingCopy')).toBeFalse();
+    expect(commands.has('jj.graph.openDiffs')).toBeFalse();
     expect(commands.has('jj.openFile')).toBeFalse();
     expect(commands.has('jj.openFileIn')).toBeFalse();
+    expect(commands.has('jj.includeParentInWorkingCopyDiffs')).toBeFalse();
+    expect(commands.has('jj.excludeParentInWorkingCopyDiffs')).toBeFalse();
+    expect(commands.has('jj.toggleParentInWorkingCopyDiffs')).toBeFalse();
+  });
+
+  it('toggles includeParentInWorkingCopyDiffs via registered command', async () => {
+    await vscode.workspace
+      .getConfiguration('jj')
+      .update('includeParentInWorkingCopyDiffs', false);
+
+    await vscode.commands.executeCommand('jj.toggleParentInWorkingCopyDiffs');
+
+    expect(
+      vscode.workspace
+        .getConfiguration('jj')
+        .get<boolean | string>('includeParentInWorkingCopyDiffs'),
+    ).toBeTrue();
   });
 
   it('routes jj.openFileIn to vscode.open by default', async () => {

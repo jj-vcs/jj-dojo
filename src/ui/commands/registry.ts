@@ -16,13 +16,19 @@
  */
 
 import * as vscode from 'vscode';
-import {Api} from '../../api/api';
+import {Api, Commit} from '../../api/api';
 import {logAndShowInternalError} from '../../logging/logging';
 import {ResourceState} from '../working_copy/resource_state';
 import {catchError} from './hooks/catch_error';
 import * as openDiff from './open_diff';
+import * as openDiffs from './open_diffs';
 import * as openFile from './open_file';
 import * as openFileIn from './open_file_in';
+import {
+  excludeParentInWorkingCopyDiffs,
+  includeParentInWorkingCopyDiffs,
+  toggleParentInWorkingCopyDiffs,
+} from './toggle_parent_in_working_copy_diffs';
 import {VscodeCommandCallback} from './types';
 
 interface BaseCommand {
@@ -33,7 +39,10 @@ interface BaseCommand {
 /**
  * Registers shared commands used in both upstream `jj-dojo` and Cider.
  */
-export function registerBaseCommands(api: Api): vscode.Disposable[] {
+export function registerBaseCommands(
+  api: Api,
+  getSelectedCommit: () => Commit | undefined,
+): vscode.Disposable[] {
   const commands: BaseCommand[] = [
     {
       command: 'jj.openDiffForCommit',
@@ -45,6 +54,18 @@ export function registerBaseCommands(api: Api): vscode.Disposable[] {
       command: 'jj.openDiffForWorkingCopy',
       cb: async (...args) => {
         await openDiff.diffWorkingCopy(api, args);
+      },
+    },
+    {
+      command: 'jj.openDiffsForWorkingCopy',
+      cb: async () => {
+        await openDiffs.run(api, getSelectedCommit, []);
+      },
+    },
+    {
+      command: 'jj.graph.openDiffs',
+      cb: async (...args) => {
+        await openDiffs.run(api, getSelectedCommit, args);
       },
     },
     {
@@ -63,6 +84,18 @@ export function registerBaseCommands(api: Api): vscode.Disposable[] {
         }
         await openFileIn.run(args[0]);
       },
+    },
+    {
+      command: 'jj.includeParentInWorkingCopyDiffs',
+      cb: includeParentInWorkingCopyDiffs,
+    },
+    {
+      command: 'jj.excludeParentInWorkingCopyDiffs',
+      cb: excludeParentInWorkingCopyDiffs,
+    },
+    {
+      command: 'jj.toggleParentInWorkingCopyDiffs',
+      cb: toggleParentInWorkingCopyDiffs,
     },
   ];
 

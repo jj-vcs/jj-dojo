@@ -41,6 +41,15 @@ ts_library(
 )
 
 ts_library(
+    name = "commit_evolution",
+    srcs = ["commit_evolution.ts"],
+    deps = [
+        "//src/api",
+        "//src/logging",
+    ],
+)
+
+ts_library(
     name = "commit_topology",
     srcs = ["commit_topology.ts"],
     deps = [
@@ -55,6 +64,7 @@ ts_library(
     srcs = glob(
         ["*.ts"],
         exclude = [
+            "commit_evolution.ts",
             "commit_topology.ts",
             "hashmap.ts",
             "hashset.ts",
@@ -72,6 +82,7 @@ jasmine_test(
     srcs = glob(["**/*_test.ts"]),
     use_jj = True,
     deps = [
+        ":commit_evolution",
         ":commit_topology",
         ":merge",
         ":utils",

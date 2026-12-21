@@ -118,6 +118,10 @@ export class WorkingCopy implements vscode.Disposable {
     dispose(this.disposables);
   }
 
+  getSelectedCommit(): Commit | undefined {
+    return this.selectedCommit;
+  }
+
   private onSelectedCommitChangedCallback(commit: Commit | undefined) {
     this.selectedCommit = commit;
     if (commit === undefined) {
