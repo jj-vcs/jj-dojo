@@ -139,6 +139,16 @@ export enum CommitMetadataTextStyle {
 }
 
 /**
+ * Determines how buttons in the commit graph top bar are rendered.
+ */
+export enum TopBarButtonStyle {
+  ICON_AND_LABEL = 'icon and label',
+  LABEL_ONLY = 'label only',
+  ICON_ONLY = 'icon only',
+  LEGACY = 'legacy',
+}
+
+/**
  * Options for the commit graph.
  */
 export interface CommitGraphOptions {
@@ -204,6 +214,12 @@ export interface CommitGraphOptions {
   readonly commitMetadataTextStyle?: CommitMetadataTextStyle;
 
   readonly renderMode: RenderMode;
+
+  /** Style for rendering the top bar buttons. Defaults to ICON_AND_LABEL when buttons provide icons, otherwise LABEL_ONLY. */
+  readonly topBarButtonStyle?: TopBarButtonStyle;
+
+  /** Whether to render a subtle curved border around top bar buttons. Ignored in LEGACY style. Defaults to false. */
+  readonly topBarButtonBorder?: boolean;
 }
 
 /**
@@ -258,6 +274,8 @@ export interface TopBarButton {
     readonly command: VSCodeCommand;
     /** If true, the left side of the split button will be disabled. */
     readonly disabled: boolean;
+    /** Optional codicon name (without `codicon-` prefix, e.g. `git-commit`). */
+    readonly icon?: string;
   };
 
   readonly right?: {

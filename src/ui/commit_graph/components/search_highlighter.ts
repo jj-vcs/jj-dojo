@@ -162,6 +162,15 @@ function getRangePosition(elements: Node[], index: number): [Node, number] {
   );
 }
 
+function getTopBarHeight(): number {
+  const appRoot = rootElement ?? document.getElementById('jj-app');
+  const topBar = appRoot?.shadowRoot
+    ?.querySelector('jj-commit-graph')
+    ?.shadowRoot?.querySelector('jj-top-bar');
+  const height = topBar?.getBoundingClientRect().height ?? 0;
+  return height > 0 ? height : TOP_BAR_HEIGHT;
+}
+
 /**
  * Scrolls the given range into view, ensuring it is not obscured by the sticky top bar
  * and avoiding unnecessary scrolling if already in view.
@@ -173,7 +182,7 @@ export function scrollRangeIntoView(range: Range) {
     return;
   }
   const rect = rects[0];
-  const topPadding = TOP_BAR_HEIGHT + 8; // 35px header + 8px margin
+  const topPadding = getTopBarHeight() + 8;
   const bottomPadding = 16;
   const viewportHeight = window.innerHeight;
   // 1. If element is hidden behind or above the sticky header, scroll up to reveal it
